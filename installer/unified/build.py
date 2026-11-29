@@ -16,7 +16,7 @@ PINS = {
 
 
 def build(originals, destination):
-    cc = os.environ.get("CC", "x86_64-w64-mingw32-gcc")
+    cc = os.environ.get("CC", "x86_64-w64-mingw32-gcc-posix")
     windres = os.environ.get("WINDRES", "x86_64-w64-mingw32-windres")
     destination = destination.resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
