@@ -58,7 +58,7 @@ function Install-Server {
         $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치')
         if($w -ne [IntPtr]::Zero){
             [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($w,[ref]$owner)
-            if($owner -eq $process.Id -and [CzWindow]::IsWindowVisible($w) -and [CzWindow]::GetDlgItem($w,201) -ne [IntPtr]::Zero){$w}
+            if($owner -eq $process.Id -and [CzWindow]::IsWindowVisible($w)){$w}
         }
     } 'installer role selection'
     if($round -eq 1 -and -not (Test-Path -LiteralPath 'screenshots/setup.png')){Save-Window $chooser 'setup'}

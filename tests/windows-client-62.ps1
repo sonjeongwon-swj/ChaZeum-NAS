@@ -15,7 +15,13 @@ $setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.2.0.0.exe').Path
 $expected=Get-Content -LiteralPath 'candidate/SHA256SUMS-unsigned.txt' | Where-Object {$_.EndsWith([IO.Path]::GetFileName($setup))}
 if(($expected -split '\s+')[0] -ne (Get-FileHash -LiteralPath $setup).Hash){throw 'Candidate digest mismatch'}
 $process=Start-Process -FilePath $setup -PassThru
-$w=Wait-UI { $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치');if([CzWindow]::IsWindowVisible($h) -and [CzWindow]::GetDlgItem($h,202) -ne [IntPtr]::Zero){$h} }
+$w=Wait-UI {
+    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치')
+    if([CzWindow]::IsWindowVisible($h)){
+        [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($h,[ref]$owner)
+        if($owner -eq $process.Id){$h}
+    }
+}
 if(-not [CzFixtureReader]::Post($w,0x466,[IntPtr]202,[IntPtr]::Zero)){throw 'Client selection failed'}
 $null=Wait-UI { (Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue).Status -eq 'Running' }
 if(Get-Service 'ChaZeumNAS6Server' -ErrorAction SilentlyContinue){throw 'Client choice also installed server'}
