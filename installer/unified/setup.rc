@@ -1,0 +1,36 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "resources.h"
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+SETUP_ICON ICON "setup.ico"
+1 RT_MANIFEST "setup.manifest"
+PAYLOAD_SERVER RCDATA "server.exe"
+PAYLOAD_USER RCDATA "user.exe"
+
+LANGUAGE LANG_KOREAN, SUBLANG_KOREAN
+1 VERSIONINFO
+FILEVERSION 6,0,0,1
+PRODUCTVERSION 6,0,0,1
+FILEFLAGSMASK 0x3fL
+FILEFLAGS VS_FF_PRERELEASE
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041204b0"
+        BEGIN
+            VALUE "CompanyName", "사회적권리연구센터:차즘\0"
+            VALUE "FileDescription", "차즘 NAS 통합 설치 (서버용 또는 사용자용)\0"
+            VALUE "FileVersion", "6.0.0.1\0"
+            VALUE "InternalName", "Chazeum-NAS_Setup\0"
+            VALUE "OriginalFilename", "Chazeum-NAS_Setup_6.0.0.1.exe\0"
+            VALUE "ProductName", "차즘 NAS\0"
+            VALUE "ProductVersion", "6.0.0.1\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0412, 1200
+    END
+END

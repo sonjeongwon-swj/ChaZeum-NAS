@@ -14,3 +14,5 @@ int checkpin(const Endpoint*e,W*out,int c){(void)e;return cp(out,c,L"no approved
 int cmdlet(T c,W*out,int n){(void)c;return cp(out,n,forward?L"CZ5-ROUTE":L"no matching route");}int errnum(W*out,int n,T s,U32 e){(void)e;cp(out,n,s);return 0;}
 int _snwprintf(W*b,size_t n,T fmt,...){return cp(b,n,fmt);}
 int main(void){W out[450];CHECK(!guidprofile(L"CZ5-incomplete"));CHECK(!guidprofile(L"CZ5-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;"));CHECK(guidprofile(name));have=0;CHECK(!connectnas(&ep,0,out,CNT(out))&&!called&&!passreads);have=1;addr=0;CHECK(!connectnas(&ep,0,out,CNT(out))&&!called&&!passreads);addr=1;faildial=1;CHECK(!connectnas(&ep,0,out,CNT(out))&&called==1&&closecount==1);faildial=0;forward=0;CHECK(!connectnas(&ep,0,out,CNT(out))&&called==2&&up);forward=1;CHECK(connectnas(&ep,0,out,CNT(out))&&called==2&&passreads==2);EpEnd:;printf("%d VPN profile, authentication, route, reuse checks passed (simulated).\n",count);return 0;}
+
+int route6(const Endpoint *ep,W*out,int cap){(void)ep;(void)out;(void)cap;return 0;}

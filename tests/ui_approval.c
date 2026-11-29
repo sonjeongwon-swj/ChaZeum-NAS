@@ -107,3 +107,5 @@ autoreconnect=1;if(!setjmp(escape))start();CHECK(runs==1&&quitcode==0);
 #endif
 printf("%d actual UI approval/dispatch checks passed for %s (Windows APIs simulated).\n",assertions,SERVER?"server":"client");return 0;
 }
+
+int settings6(H w,int s){(void)w;(void)s;return 0;}

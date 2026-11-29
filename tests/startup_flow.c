@@ -5,7 +5,7 @@ static W autoCmd[1100],marker[1024],result[500];
 static T self=L"C:\\My NAS\\Chazeum-NAS_USER.exe";
 static int failRun,permitted=3;
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"startup check failed at %d\n",__LINE__);exit(2);}}while(0)
-static W*slot(T k,T n){if(eq(k,CLIKEY)&&eq(n,L"StartupCopy"))return marker;if(eq(n,L"ChaZeumNAS5"))return autoCmd;return 0;}
+static W*slot(T k,T n){if(eq(k,CLIKEY)&&eq(n,L"StartupCopy"))return marker;if(eq(n,L"ChaZeumNAS6Preview"))return autoCmd;return 0;}
 int getstr(H r,T k,T n,W*b,int z){(void)r;W*p=slot(k,n);return p&&p[0]&&cp(b,z,p);}
 int putstr(H r,T k,T n,T s){(void)r;W*p=slot(k,n);if(p==autoCmd&&failRun)return 0;return p&&cp(p,p==marker?1024:1100,s);}
 int delstr(H r,T k,T n){(void)r;W*p=slot(k,n);CHECK(p);p[0]=0;return 1;}

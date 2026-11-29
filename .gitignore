@@ -4,3 +4,9 @@
 /ship/
 __pycache__/
 *.pyc
+
+/vpn/payload/desktop.exe
+/vpn/payload/wintun.dll
+/vpn/payload/notices.txt
+/vpn/payload/Wintun-LICENSE.txt
+/vpn/version_windows_amd64.syso

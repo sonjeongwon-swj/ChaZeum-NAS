@@ -3,7 +3,7 @@
 #include "base.h"
 extern U32 GetDriveTypeW(T);
 extern I32 SHGetFolderPathW(H,I32,H,U32,W*);
-static T runkey=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", runname=L"ChaZeumNAS5";
+static T runkey=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", runname=L"ChaZeumNAS6Preview";
 static T basename5=L"Chazeum-NAS_USER.exe";
 static int command(W*out,int cap,T path){return cp(out,cap,L"\"")&&cat(out,cap,path)&&cat(out,cap,L"\" /reconnect");}
 static int localapp(T path){

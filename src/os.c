@@ -6,7 +6,7 @@ H brandicon(H inst,int small){return LoadImageW(inst,(T)(N)101,1,GetSystemMetric
 int getstr(H root,T key,T name,W*out,int cap){U32 bytes=cap*2;out[0]=0;if(RegGetValueW(root,key,name,2,0,out,&bytes)||bytes<2||bytes>(U32)cap*2||out[bytes/2-1]){out[0]=0;return 0;}return 1;}
 int putstr(H r,T k,T n,T v){H h=0;if(RegCreateKeyExW(r,k,0,0,0,2,0,&h,0))return 0;U32 e=RegSetValueExW(h,n,0,1,(const U8*)v,(sz(v)+1)*2);RegCloseKey(h);return !e;}
 int delstr(H r,T k,T n){H h=0;U32 e=RegOpenKeyExW(r,k,0,2,&h);if(e)return e==2;e=RegDeleteValueW(h,n);RegCloseKey(h);return !e||e==2;}
-int loadendpoint(H r,T k,Endpoint*e){W inv[320];memset(e,0,sizeof(*e));return getstr(r,k,L"Pair",inv,CNT(inv))&&pair(inv,e->host,e->ip,e->machine);}
+int loadendpoint(H r,T k,Endpoint*e){W inv[320];memset(e,0,sizeof(*e));if(r==HKCU&&eq(k,CLIKEY)&&current6(e))return 1;return getstr(r,k,L"Pair",inv,CNT(inv))&&pair(inv,e->host,e->ip,e->machine);}
 int saveendpoint(H r,T k,const Endpoint*e){W inv[320];return invite(inv,CNT(inv),e->host,e->ip,e->machine)&&putstr(r,k,L"Pair",inv);}
 int errnum(W*out,int n,T why,U32 err){_snwprintf(out,n-1,L"%ls (Windows 코드 %u)",why,err);out[n-1]=0;return 0;}
 int trusted(void){W path[1024];U32 n=GetModuleFileNameW(0,path,CNT(path));if(!n||n>=CNT(path))return 0;

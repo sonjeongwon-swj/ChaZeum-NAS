@@ -1,0 +1,3 @@
+#define SETUP_ICON 101
+#define PAYLOAD_SERVER 201
+#define PAYLOAD_USER 202

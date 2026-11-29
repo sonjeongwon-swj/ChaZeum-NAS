@@ -36,9 +36,15 @@ int idok(T s){
 }
 int shareok(T s){int n=sz(s);if(n<1||n>60||s[0]==' '||s[n-1]==' '||s[n-1]=='.')return 0;for(int i=0;i<n;i++){W c=s[i];if(!(al(c)||(c>=0xac00&&c<=0xd7a3)||c==' '||c=='-'||c=='_'))return 0;}return !eq(s,L"IPC")&&!eq(s,L"ADMIN")&&!eq(s,L"PRINT");}
 int letterok(T s){return s&&sz(s)==2&&fold(s[0])>='a'&&fold(s[0])<='z'&&s[1]==':';}
-int validend(const Endpoint*e){return machineok(e->machine)&&((hostok(e->host)&&ipprivate(e->ip))||securetarget(e->host,e->ip));}
-int invite(W*out,int cap,T h,T ip,T pc){int sc=securetarget(h,ip);if((!sc&&(!hostok(h)||!ipprivate(ip)))||!machineok(pc))return 0;return cp(out,cap,sc?L"CZ5T|":L"CZ5|")&&cat(out,cap,h)&&cat(out,cap,L"|")&&cat(out,cap,ip)&&cat(out,cap,L"|")&&cat(out,cap,pc);}
-int pair(T s,W*h,W*ip,W*pc){W temp[310];if(!cp(temp,CNT(temp),s))return 0;W*a[4]={temp};int j=1;for(W*p=temp;*p;p++)if(*p=='|'){if(j==4)return 0;*p=0;a[j++]=p+1;}if(j!=4||!machineok(a[3]))return 0;if(eq(a[0],L"CZ5T")){if(!securetarget(a[1],a[2]))return 0;}else if(!eq(a[0],L"CZ5")||!hostok(a[1])||!ipprivate(a[2]))return 0;return cp(h,254,a[1])&&cp(ip,16,a[2])&&cp(pc,16,a[3]);}
+int kind6(T s){
+ if(sz(s)!=68||s[0]!='@'||(s[1]!='L'&&s[1]!='C')||s[2]!='6'||s[3]!=':')return 0;
+ int nonzero=0;for(int i=4;i<68;i++){W c=s[i];if(!(c>='0'&&c<='9')&&!(c>='a'&&c<='f'))return 0;nonzero|=c!='0';}
+ return nonzero?(s[1]=='L'?1:2):0;
+}
+static int target6(T host,T ip){int k=kind6(host);return k==1?eq(ip,L"127.0.0.1"):k==2&&ipprivate(ip);}
+int validend(const Endpoint*e){if(kind6(e->host))return machineok(e->machine)&&target6(e->host,e->ip);return machineok(e->machine)&&((hostok(e->host)&&ipprivate(e->ip))||securetarget(e->host,e->ip));}
+int invite(W*out,int cap,T h,T ip,T pc){if(kind6(h))return machineok(pc)&&target6(h,ip)&&cp(out,cap,L"CZ6|")&&cat(out,cap,h)&&cat(out,cap,L"|")&&cat(out,cap,ip)&&cat(out,cap,L"|")&&cat(out,cap,pc);int sc=securetarget(h,ip);if((!sc&&(!hostok(h)||!ipprivate(ip)))||!machineok(pc))return 0;return cp(out,cap,sc?L"CZ5T|":L"CZ5|")&&cat(out,cap,h)&&cat(out,cap,L"|")&&cat(out,cap,ip)&&cat(out,cap,L"|")&&cat(out,cap,pc);}
+int pair(T s,W*h,W*ip,W*pc){W temp[310];if(!cp(temp,CNT(temp),s))return 0;W*a[4]={temp};int j=1;for(W*p=temp;*p;p++)if(*p=='|'){if(j==4)return 0;*p=0;a[j++]=p+1;}if(j!=4||!machineok(a[3]))return 0;if(eq(a[0],L"CZ6")){if(!target6(a[1],a[2]))return 0;}else if(eq(a[0],L"CZ5T")){if(!securetarget(a[1],a[2]))return 0;}else if(!eq(a[0],L"CZ5")||!hostok(a[1])||!ipprivate(a[2]))return 0;return cp(h,254,a[1])&&cp(ip,16,a[2])&&cp(pc,16,a[3]);}
 
 int rootpath(T path){
  return sz(path)==3&&((path[0]>='A'&&path[0]<='Z')||(path[0]>='a'&&path[0]<='z'))&&path[1]==':'&&path[2]=='\\';
