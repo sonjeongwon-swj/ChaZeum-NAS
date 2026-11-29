@@ -65,11 +65,10 @@ var dispatch = syscall.NewCallback(func(h uintptr, msg uint32, w, l uintptr) uin
 
 func rgb(r, g, b byte) uintptr { return uintptr(r) | uintptr(g)<<8 | uintptr(b)<<16 }
 
-var paper = rgb(247, 248, 244)
-var ink = rgb(26, 47, 41)
-var nav = rgb(229, 237, 226)
-var activeInk = rgb(15, 92, 64)
-var softInk = rgb(76, 96, 84)
+var paper = rgb(244, 247, 250)
+var ink = rgb(20, 38, 61)
+var nav = rgb(20, 38, 61)
+var softInk = rgb(70, 86, 105)
 
 func createBrush(color uintptr) uintptr {
 	b, _, _ := gdi.NewProc("CreateSolidBrush").Call(color)
@@ -168,7 +167,7 @@ func dashboard(root string) error {
 	}
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := gui.NewProc("LoadCursorW").Call(0, 32512)
-	name := wide("ChaZeumNAS61Dashboard" + role)
+	name := wide("ChaZeumNAS62Dashboard" + role)
 	icon, _, _ := gui.NewProc("LoadIconW").Call(inst, 101)
 	background := createBrush(paper)
 	cl := windowClass{Proc: dispatch, Instance: inst, Icon: icon, SmallIcon: icon, Cursor: cursor, Class: name, Background: background}
@@ -177,9 +176,9 @@ func dashboard(root string) error {
 		return e
 	}
 	defer gui.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), inst)
-	title := "차즘 NAS 6.1 · 사용자용"
+	title := "차즘 NAS 6.2 · 사용자용"
 	if server() {
-		title = "차즘 NAS 6.1 · 서버용"
+		title = "차즘 NAS 6.2 · 서버용"
 	}
 	d := newDash(root, st)
 	d.instance = inst
@@ -204,7 +203,7 @@ func dashboard(root string) error {
 	}
 	var area rect
 	gui.NewProc("SystemParametersInfoW").Call(48, 0, uintptr(unsafe.Pointer(&area)), 0)
-	width, height := min(d.px(970), int(area.Right-area.Left)), min(d.px(766), int(area.Bottom-area.Top))
+	width, height := min(d.px(1080), int(area.Right-area.Left)), min(d.px(800), int(area.Bottom-area.Top))
 	x, y := int(area.Left)+(int(area.Right-area.Left)-width)/2, int(area.Top)+(int(area.Bottom-area.Top)-height)/2
 	h, _, err := winCreate.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide(title))), 0x00cf0000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, inst, 0)
 	if h == 0 {

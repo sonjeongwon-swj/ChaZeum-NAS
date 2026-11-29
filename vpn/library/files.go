@@ -144,21 +144,25 @@ func copyRecord(ctx context.Context, src *os.Root, from string, dst *os.Root, to
 	}
 	defer f.Close()
 	err = atomicWrite(dst, to, func(out *os.File) error {
-		hash := sha256.New()
-		n, err := io.Copy(io.MultiWriter(out, hash), readContext{ctx, f})
-		if err != nil {
-			return err
-		}
-		if n != want.Size || hex.EncodeToString(hash.Sum(nil)) != want.SHA {
-			return fmt.Errorf("%s 파일 내용이 바뀌었습니다.", from)
-		}
-		return nil
+		return copyChecked(ctx, out, f, want)
 	})
 	if err != nil {
 		return err
 	}
 	ts := time.Unix(0, want.Modified)
 	return dst.Chtimes(filepath.FromSlash(to), ts, ts)
+}
+
+func copyChecked(ctx context.Context, out io.Writer, in io.Reader, want Record) error {
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, h), readContext{ctx, in})
+	if err != nil {
+		return err
+	}
+	if n != want.Size || hex.EncodeToString(h.Sum(nil)) != want.SHA {
+		return errors.New("파일 크기 또는 SHA-256이 백업 기록과 다릅니다.")
+	}
+	return nil
 }
 func writeJSON(root *os.Root, name string, value any) error {
 	return atomicWrite(root, name, func(f *os.File) error { return json.NewEncoder(f).Encode(value) })

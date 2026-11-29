@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -24,12 +25,16 @@ var serverPages = []featurePage{
 	{"backup", "백업 서버", "15분마다 받은 파일의 변경 내용을 보관하고, 이전 시점을 새 폴더로 복원합니다.", "이전 버전을 보관할 전용 폴더", "PC와 Mac의 파일을 받을 폴더"},
 	{"sync", "동기화 서버", "PC와 노트북의 변경을 주고받습니다. 양쪽에서 편집한 파일은 두 사본을 보관합니다.", "기기들이 연결할 동기화 폴더", "서버에서 함께 동기화할 폴더 (선택)"},
 	{"vpn", "VPN 서버", "승인한 기기에 이 NAS로 연결되는 암호화 경로를 제공합니다.", "공개 연결 안내를 저장할 폴더", ""},
+	{"health", "저장장치 상태", "선택한 드라이브의 여유 공간과 장치가 제공하는 온도·마모·오류를 5분마다 확인합니다.", "감시할 드라이브 또는 폴더 (한 줄에 하나)", ""},
+	{"verify", "백업 복원 점검", "매일 최근 백업에서 파일 하나를 번갈아 복원하고, 다시 읽은 SHA-256을 원본 기록과 비교합니다.", "점검할 백업 보관 폴더", "임시 복원 파일을 둘 폴더"},
+	{"search", "문서 검색 서버", "선택한 폴더의 한글·Word·PDF·텍스트 문서를 이름이나 본문으로 찾습니다.", "문서를 검색할 폴더", ""},
 }
 var clientPages = []featurePage{
 	{"files", "파일 연결", "서버에 등록한 계정으로 NAS 공유를 열거나 드라이브 문자를 지정합니다.", "", ""},
 	{"backup", "내 PC 백업", "로그인 중 15분마다 이 PC의 폴더를 NAS로 보냅니다. 복원 시점은 서버에서 선택합니다.", "이 PC에서 백업할 폴더", "서버의 CZ-Backup-In 공유"},
 	{"sync", "내 PC 동기화", "로그인 중 1분마다 이 PC와 NAS 폴더를 동기화합니다.", "이 PC의 동기화 폴더", "서버의 CZ-Sync 공유"},
 	{"vpn", "내 기기 등록", "서버 관리자가 발급한 승인 코드로 기기를 등록합니다.", "", ""},
+	{"search", "문서 검색", "Windows 계정으로 연결한 NAS에서 읽을 수 있는 문서를 찾습니다.", "서버의 CZ-Search 공유 폴더", ""},
 }
 
 const (
@@ -57,6 +62,11 @@ const (
 	helpID
 	legacyID
 	refreshID
+	healthPathsID
+	queryID
+	resultsID
+	openResultID
+	alertID
 )
 const doneMessage = 0x8000 + 21
 
@@ -64,6 +74,8 @@ type workDone struct {
 	message string
 	err     error
 	kind    string
+	search  *searchReply
+	folder  string
 }
 type dashWindow struct {
 	root                             string
@@ -77,6 +89,9 @@ type dashWindow struct {
 	cfg                              library.Configuration
 	complete                         chan workDone
 	busy                             bool
+	resultFolder                     string
+	resultFiles                      []string
+	cardBottom                       int
 }
 
 func newDash(root string, st library.Store) *dashWindow {
@@ -113,22 +128,37 @@ func (d *dashWindow) setup() error {
 	}
 	items := []widget{{brandID, "STATIC", "차즘 NAS", 0, 0, 1}, {roleID, "STATIC", "", 0, 0, 3}, {disksID, "STATIC", diskText(), 0, 0, 4}, {pageID, "STATIC", "", 0, 0, 2}, {descriptionID, "STATIC", "", 0, 0, 0}, {toggleID, "BUTTON", "서비스 사용", 0x10003, 0, 3}, {folderLabel, "STATIC", "", 0, 0, 3}, {folderID, "EDIT", "", 0x10080, 0x200, 0}, {folderBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {peerLabel, "STATIC", "", 0, 0, 3}, {peerID, "EDIT", "", 0x10080, 0x200, 0}, {peerBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {extraLabel, "STATIC", "", 0, 0, 3}, {accountID, "EDIT", "", 0x10080, 0x200, 0}, {addressID, "COMBOBOX", "", 0x210003, 0, 0}, {applyID, "BUTTON", "설정 저장", 0x10001, 0, 3}, {runID, "BUTTON", "지금 실행", 0x10000, 0, 0}, {actionID, "BUTTON", "", 0x10000, 0, 0}, {snapshotID, "COMBOBOX", "", 0x210003, 0, 4}, {restoreID, "BUTTON", "선택 시점 복원", 0x10000, 0, 0}, {statusID, "STATIC", "", 0, 0, 4}, {helpID, "BUTTON", "사용 안내", 0x10000, 0, 0}, {legacyID, "BUTTON", "", 0x10000, 0, 0}, {refreshID, "BUTTON", "새로 고침", 0x10000, 0, 0}}
 	for _, w := range items {
+		if w.cls == "BUTTON" && w.id != toggleID {
+			w.style = 0x1000b
+		}
 		if e := d.add(w.id, w.cls, w.name, w.style, w.ex, w.f); e != nil {
 			return e
 		}
 	}
 	for i, p := range d.pages {
-		if e := d.add(100+i, "BUTTON", p.Name, 0x10000, 0, 3); e != nil {
+		if e := d.add(100+i, "BUTTON", p.Name, 0x1000b, 0, 3); e != nil {
 			return e
 		}
 	}
+	for _, w := range []widget{
+		{healthPathsID, "EDIT", "", 0x311044, 0x200, 0},
+		{queryID, "EDIT", "", 0x10080, 0x200, 0},
+		{resultsID, "LISTBOX", "", 0x310101, 0x200, 0},
+		{openResultID, "BUTTON", "선택 문서 열기", 0x1000b, 0, 3},
+		{alertID, "STATIC", "", 0, 0, 4},
+	} {
+		if e := d.add(w.id, w.cls, w.name, w.style, w.ex, w.f); e != nil {
+			return e
+		}
+	}
+	winSend.Call(d.controls[queryID], 0x1501, 1, uintptr(unsafe.Pointer(wide("파일 이름 또는 본문 검색어"))))
 	which := "사용자용"
 	legacy := "드라이브 연결"
 	if server() {
 		which = "서버용"
 		legacy = "계정·공유 관리"
 	}
-	setText(d.controls[roleID], which+"  /  6.1")
+	setText(d.controls[roleID], which+"  /  6.2")
 	setText(d.controls[legacyID], legacy)
 	addresses, _ := net.InterfaceAddrs()
 	for _, a := range addresses {
@@ -152,33 +182,40 @@ func (d *dashWindow) layout() {
 	gui.NewProc("GetClientRect").Call(d.h, uintptr(unsafe.Pointer(&area)))
 	width := int(area.Right) * 96 / d.dpi
 	height := int(area.Bottom) * 96 / d.dpi
-	side := 170
-	x := side + 24
-	w := max(200, width-x-24)
+	side := 212
+	x := side + 36
+	w := max(200, width-x-32)
 	p := d.pages[d.selected]
-	configurable := server() || p.ID == "backup" || p.ID == "sync"
-	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID} {
+	configurable := server() || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
+	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID} {
 		show(d.controls[id], false)
 	}
-	d.place(brandID, 18, 23, 145, 38)
-	d.place(roleID, 20, 64, 145, 24)
+	d.place(brandID, 58, 21, 145, 38)
+	d.place(roleID, 22, 65, 182, 24)
+	step := max(27, min(43, (height-194)/len(d.pages)))
 	for i := range d.pages {
-		d.place(100+i, 14, 110+i*48, 142, 39)
+		d.place(100+i, 12, 106+i*step, side-24, step-3)
 	}
-	d.place(legacyID, 14, height-92, 142, 33)
-	d.place(helpID, 14, height-48, 142, 33)
+	d.place(legacyID, 12, height-84, side-24, 32)
+	d.place(helpID, 12, height-46, side-24, 32)
 	d.place(pageID, x, 23, w-108, 48)
 	d.place(refreshID, x+w-94, 27, 94, 33)
-	d.place(descriptionID, x, 84, w, 50)
-	y := 142
+	d.place(descriptionID, x, 73, w, 49)
+	y := 133
 	if configurable {
 		d.place(toggleID, x, y, 148, 31)
-		y += 46
+		y += 37
 		d.place(folderLabel, x, y, w, 23)
 		y += 25
-		d.place(folderID, x, y, w-100, 33)
-		d.place(folderBrowse, x+w-92, y, 92, 33)
-		y += 46
+		fieldHeight := 33
+		field := folderID
+		if p.ID == "health" {
+			field = healthPathsID
+			fieldHeight = 64
+		}
+		d.place(field, x, y, w-104, fieldHeight)
+		d.place(folderBrowse, x+w-96, y, 96, 33)
+		y += fieldHeight + 12
 		if p.Peer != "" {
 			d.place(peerLabel, x, y, w, 23)
 			y += 25
@@ -186,7 +223,7 @@ func (d *dashWindow) layout() {
 			d.place(peerBrowse, x+w-92, y, 92, 33)
 			y += 46
 		}
-		if server() && p.ID != "vpn" {
+		if server() && p.ID != "vpn" && p.ID != "verify" && p.ID != "health" {
 			d.place(extraLabel, x, y, w, 23)
 			y += 25
 			if p.ID == "media" {
@@ -198,7 +235,7 @@ func (d *dashWindow) layout() {
 		}
 		d.place(applyID, x, y, 104, 36)
 		xx := x + 114
-		if slices.Contains([]string{"photos", "backup", "sync"}, p.ID) {
+		if slices.Contains([]string{"photos", "backup", "sync", "verify", "health"}, p.ID) {
 			d.place(runID, xx, y, 104, 36)
 			xx += 114
 		}
@@ -211,12 +248,28 @@ func (d *dashWindow) layout() {
 			d.place(restoreID, x+w-146, y, 146, 32)
 			y += 44
 		}
+		if p.ID == "search" {
+			d.place(queryID, x, y, w-113, 33)
+			d.place(runID, x+w-104, y, 104, 33)
+			y += 41
+			listHeight := max(55, min(130, height-y-146))
+			d.place(resultsID, x, y, w, listHeight)
+			y += listHeight + 7
+			d.place(openResultID, x, y, 135, 31)
+			y += 39
+			enable(d.controls[openResultID], len(d.resultFiles) > 0)
+		}
 	} else {
 		d.place(actionID, x, y, 170, 40)
 		y += 58
 	}
-	d.place(statusID, x, y+4, w, max(43, min(92, height-y-46)))
-	d.place(disksID, x, max(y+54, height-34), w, 27)
+	d.cardBottom = y
+	sh := max(40, min(134, height-y-65))
+	d.place(statusID, x, y+9, w, sh)
+	d.place(disksID, x, max(y+sh+12, height-32), w, 25)
+	if server() && p.ID != "health" && p.ID != "verify" {
+		d.place(alertID, side+25, height-57, width-side-44, 22)
+	}
 	enable(d.controls[applyID], !d.busy)
 	enable(d.controls[runID], !d.busy)
 	enable(d.controls[restoreID], !d.busy)
@@ -240,6 +293,25 @@ func (d *dashWindow) reload() error {
 	setText(d.controls[folderLabel], p.Folder)
 	setText(d.controls[peerLabel], p.Peer)
 	setText(d.controls[folderID], f.Folder)
+	if p.ID == "health" {
+		setText(d.controls[healthPathsID], strings.Join(f.Locations(), "\r\n"))
+	}
+	setText(d.controls[folderBrowse], "찾아보기")
+	if p.ID == "health" {
+		setText(d.controls[folderBrowse], "폴더 추가")
+	}
+	runLabel := "지금 실행"
+	switch p.ID {
+	case "search":
+		runLabel = "검색"
+	case "health", "verify":
+		runLabel = "지금 점검"
+	}
+	setText(d.controls[runID], runLabel)
+	if p.ID == "search" && (!f.Enabled || d.resultFolder != f.Folder) {
+		d.resultFiles = nil
+		winSend.Call(d.controls[resultsID], 0x184, 0, 0)
+	}
 	setText(d.controls[peerID], f.Peer)
 	setText(d.controls[accountID], f.Account)
 	setText(d.controls[extraLabel], "공유에 접속할 Windows 사용자 계정")
@@ -292,7 +364,16 @@ func (d *dashWindow) status() {
 		if serviceRunning() {
 			state = "실행 중"
 		}
-		setText(d.controls[roleID], "서버 서비스 · "+state)
+		setText(d.controls[roleID], "서버 · "+state)
+		var alerts []string
+		for _, k := range []string{"health", "verify"} {
+			if d.cfg.Features[k].Enabled {
+				if a, e := d.store.Last(k + "-alarm"); e == nil && a.Message != "" {
+					alerts = append(alerts, a.Message)
+				}
+			}
+		}
+		setText(d.controls[alertID], strings.Join(alerts, "  /  "))
 	}
 	if d.busy {
 		return
@@ -314,7 +395,7 @@ func (d *dashWindow) status() {
 		return
 	}
 	host, _ := os.Hostname()
-	paths := map[string]string{"files": "CZ-Files", "photos": "CZ-Photo-In", "backup": "CZ-Backup-In", "sync": "CZ-Sync"}
+	paths := map[string]string{"files": "CZ-Files", "photos": "CZ-Photo-In", "backup": "CZ-Backup-In", "sync": "CZ-Sync", "search": "CZ-Search"}
 	message := "켜짐"
 	if server() && paths[p.ID] != "" {
 		message += "  ·  " + `\\` + host + `\` + paths[p.ID]
@@ -330,6 +411,9 @@ func (d *dashWindow) status() {
 	d.setStatus(message)
 }
 func (d *dashWindow) background(kind string, work func() (string, error)) {
+	d.startWork(func() workDone { v, e := work(); return workDone{message: v, err: e, kind: kind} })
+}
+func (d *dashWindow) startWork(work func() workDone) {
 	if d.busy {
 		return
 	}
@@ -337,7 +421,7 @@ func (d *dashWindow) background(kind string, work func() (string, error)) {
 	d.layout()
 	d.setStatus("작업을 진행하고 있습니다…")
 	h := d.h
-	go func() { v, e := work(); d.complete <- workDone{v, e, kind}; winPost.Call(h, doneMessage, 0, 0) }()
+	go func() { d.complete <- work(); winPost.Call(h, doneMessage, 0, 0) }()
 }
 func (d *dashWindow) notifyError(e error) {
 	if e != nil {
@@ -361,7 +445,15 @@ func (d *dashWindow) click(id int) {
 			title = p.Peer
 		}
 		if dir := chooseFolder(d.h, title); dir != "" {
-			setText(d.controls[target], dir)
+			if p.ID == "health" {
+				lines := strings.FieldsFunc(winText(d.controls[healthPathsID]), func(r rune) bool { return r == '\r' || r == '\n' })
+				if !slices.ContainsFunc(lines, func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), dir) }) {
+					lines = append(lines, dir)
+				}
+				setText(d.controls[healthPathsID], strings.Join(lines, "\r\n"))
+			} else {
+				setText(d.controls[target], dir)
+			}
 		}
 	case id == refreshID:
 		d.notifyError(d.reload())
@@ -372,10 +464,18 @@ func (d *dashWindow) click(id int) {
 	case id == applyID:
 		check, _, _ := winSend.Call(d.controls[toggleID], 0xf0, 0, 0)
 		next := library.Feature{Enabled: check == 1, Folder: strings.TrimSpace(winText(d.controls[folderID])), Peer: strings.TrimSpace(winText(d.controls[peerID])), Account: strings.TrimSpace(winText(d.controls[accountID])), Address: winText(d.controls[addressID])}
+		if p.ID == "health" {
+			next.Folder = ""
+			v := strings.FieldsFunc(winText(d.controls[healthPathsID]), func(r rune) bool { return r == '\r' || r == '\n' })
+			if len(v) > 0 {
+				next.Folder = v[0]
+				next.MoreFolders = v[1:]
+			}
+		}
 		if p.ID != "media" {
 			next.Address = ""
 		}
-		if p.ID == "media" || p.ID == "vpn" || !server() {
+		if p.ID == "media" || p.ID == "vpn" || p.ID == "verify" || p.ID == "health" || !server() {
 			next.Account = ""
 		}
 		version := d.cfg.Revision
@@ -384,7 +484,34 @@ func (d *dashWindow) click(id int) {
 			return "설정을 저장했습니다.", e
 		})
 	case id == runID:
+		if p.ID == "search" {
+			if !f.Enabled {
+				d.notifyError(errors.New("문서 검색을 켜고 폴더를 저장하세요."))
+				return
+			}
+			query := strings.TrimSpace(winText(d.controls[queryID]))
+			d.startWork(func() workDone {
+				out, e := queryDocuments(context.Background(), f.Folder, query, server())
+				msg := fmt.Sprintf("%s · 결과 %d개", out.Mode, len(out.Files))
+				if out.Skipped > 0 {
+					msg += fmt.Sprintf(" · 본문 미확인 %d개", out.Skipped)
+				}
+				if out.Partial {
+					msg += " · 일부 결과, 검색어를 좁혀 주세요."
+				}
+				return workDone{message: msg, err: e, kind: "search", search: &out, folder: f.Folder}
+			})
+			return
+		}
 		d.background(p.ID, func() (string, error) { return usefulJob(d.store, p.ID) })
+	case id == openResultID:
+		idx, _, _ := winSend.Call(d.controls[resultsID], 0x188, 0, 0)
+		if idx < uintptr(len(d.resultFiles)) && d.resultFolder == f.Folder && f.Enabled {
+			n := filepath.FromSlash(d.resultFiles[idx])
+			if filepath.IsLocal(n) && !strings.Contains(n, ":") && slices.Contains([]string{".docx", ".hwpx", ".hwp", ".pdf", ".txt"}, strings.ToLower(filepath.Ext(n))) {
+				d.notifyError(openPath(filepath.Join(f.Folder, n)))
+			}
+		}
 	case id == restoreID:
 		id := winText(d.controls[snapshotID])
 		if id == "" {
@@ -421,6 +548,10 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case 0x111:
+		if int(w&0xffff) == resultsID && w>>16 == 2 {
+			d.click(openResultID)
+			return 0, true
+		}
 		if w>>16 == 0 {
 			d.click(int(w & 0xffff))
 		}
@@ -434,6 +565,19 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		r := <-d.complete
 		d.busy = false
 		d.notifyError(d.reload())
+		if r.search != nil && d.cfg.Features["search"].Folder == r.folder && d.cfg.Features["search"].Enabled {
+			d.resultFiles = r.search.Files
+			d.resultFolder = r.folder
+			box := d.controls[resultsID]
+			winSend.Call(box, 0x184, 0, 0)
+			for _, n := range d.resultFiles {
+				winSend.Call(box, 0x180, 0, uintptr(unsafe.Pointer(wide(n))))
+			}
+			if len(d.resultFiles) > 0 {
+				winSend.Call(box, 0x186, 0, 0)
+			}
+			enable(d.controls[openResultID], len(d.resultFiles) > 0)
+		}
 		if r.err != nil {
 			d.notifyError(r.err)
 		} else if d.pages[d.selected].ID == r.kind {
@@ -444,7 +588,14 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		id := d.back[l]
 		color, bg, brush := ink, paper, d.baseBrush
 		if id == brandID || id == roleID {
-			color, bg, brush = activeInk, nav, d.navBrush
+			color, bg, brush = rgb(246, 249, 252), nav, d.navBrush
+		}
+		if id == alertID {
+			color = rgb(146, 50, 24)
+		}
+		if id == folderLabel || id == peerLabel || id == extraLabel {
+			bg = rgb(255, 255, 255)
+			brush = stockWhite()
 		}
 		if id == descriptionID || id == statusID || id == disksID {
 			color = softInk
@@ -457,11 +608,13 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		dc, _, _ := gui.NewProc("BeginPaint").Call(d.h, uintptr(unsafe.Pointer(&data)))
 		var r rect
 		gui.NewProc("GetClientRect").Call(d.h, uintptr(unsafe.Pointer(&r)))
-		gui.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&r)), d.baseBrush)
-		r.Right = int32(d.px(170))
-		gui.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&r)), d.navBrush)
+		d.paintPanels(dc, r)
 		gui.NewProc("EndPaint").Call(d.h, uintptr(unsafe.Pointer(&data)))
 		return 0, true
+	case 0x2b:
+		if d.drawButton(l) {
+			return 1, true
+		}
 	case 0x10:
 		if d.busy {
 			d.setStatus("현재 작업을 마친 뒤 창을 닫을 수 있습니다.")

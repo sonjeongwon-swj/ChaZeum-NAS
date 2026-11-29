@@ -13,7 +13,7 @@
 #include "payload_hashes.h"
 
 #define PATH_CHARS 32768
-static const WCHAR title[] = L"차즘 NAS 6.1.0.0 통합 설치";
+static const WCHAR title[] = L"차즘 NAS 6.2.0.0 통합 설치";
 
 typedef struct {
     int id;
@@ -42,8 +42,8 @@ static DWORD as_error(HRESULT hr) {
 
 static HRESULT choose_role(HINSTANCE app, const Role **out) {
     const TASKDIALOG_BUTTON buttons[] = {
-        {PAYLOAD_SERVER, L"서버용 설치(&S)\n이 PC에서 공유할 드라이브나 폴더를 고릅니다."},
-        {PAYLOAD_USER,   L"사용자용 설치(&U)\n다른 PC의 공유 폴더를 파일 탐색기에서 엽니다."}
+        {PAYLOAD_SERVER, L"서버용 설치(&S)\n자료를 보관하고 공유, 백업, 검색과 저장장치 알림을 관리합니다."},
+        {PAYLOAD_USER,   L"사용자용 설치(&U)\nNAS에 접속해 파일을 열고 문서를 검색하거나 이 PC를 백업합니다."}
     };
     TASKDIALOGCONFIG dialog = {0};
     dialog.cbSize = sizeof(dialog);
@@ -54,6 +54,7 @@ static HRESULT choose_role(HINSTANCE app, const Role **out) {
     dialog.pszMainIcon = MAKEINTRESOURCEW(SETUP_ICON);
     dialog.pszMainInstruction = L"이 PC에서 사용할 역할을 선택하세요.";
     dialog.pszContent = L"선택한 역할만 설치합니다. 설치 시 Windows 관리자 승인이 필요할 수 있습니다.";
+    dialog.pszFooter = L"사용할 드라이브와 폴더는 설치한 뒤 직접 고릅니다.";
     dialog.cButtons = ARRAYSIZE(buttons);
     dialog.pButtons = buttons;
     dialog.nDefaultButton = IDCANCEL;

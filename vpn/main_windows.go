@@ -47,7 +47,7 @@ func desktopName() string {
 	return "Chazeum-NAS_USER.exe"
 }
 func pop(msg string) {
-	_, _ = windows.MessageBox(0, wide(msg), wide("차즘 NAS 6.1"), 0x40)
+	_, _ = windows.MessageBox(0, wide(msg), wide("차즘 NAS 6.2"), 0x40)
 }
 
 type shellInfo struct {

@@ -50,7 +50,7 @@ func TestNASRound(t *testing.T) {
 	t.Run("independent persistent settings", func(t *testing.T) {
 		cfg, e := st.Load()
 		must(t, e)
-		if len(cfg.Features) != 6 || cfg.Revision != 0 {
+		if len(cfg.Features) != len(Kinds) || cfg.Revision != 0 {
 			t.Fatal(cfg)
 		}
 		for i, k := range Kinds {
@@ -58,6 +58,9 @@ func TestNASRound(t *testing.T) {
 				t.Fatal("preset", k)
 			}
 			f := Feature{Folder: folder[k], Enabled: true}
+			if k == "verify" {
+				f.Peer = dir("restore-check-work")
+			}
 			if k == "backup" {
 				f.Peer = staging
 			}
@@ -71,7 +74,8 @@ func TestNASRound(t *testing.T) {
 		}
 		cfg, e = st.Load()
 		must(t, e)
-		if cfg.Revision != 6 {
+		revision := uint64(len(Kinds))
+		if cfg.Revision != revision {
 			t.Fatal(cfg.Revision)
 		}
 		for _, k := range Kinds {
@@ -83,23 +87,23 @@ func TestNASRound(t *testing.T) {
 		if e = st.Change("backup", Feature{}, 1, nil); e == nil {
 			t.Fatal("stale revision")
 		}
-		if e = st.Change("files", Feature{Enabled: true, Folder: st.Directory}, 6, nil); e == nil {
+		if e = st.Change("files", Feature{Enabled: true, Folder: st.Directory}, revision, nil); e == nil {
 			t.Fatal("vault overlap")
 		}
-		if e = st.Change("files", Feature{Enabled: true, Folder: folder["backup"]}, 6, nil); e == nil {
+		if e = st.Change("files", Feature{Enabled: true, Folder: folder["backup"]}, revision, nil); e == nil {
 			t.Fatal("version store exposed")
 		}
-		if e = st.Change("files", Feature{}, 6, func(a, b Feature) error { return fmt.Errorf("share unavailable") }); e == nil {
+		if e = st.Change("files", Feature{}, revision, func(a, b Feature) error { return fmt.Errorf("share unavailable") }); e == nil {
 			t.Fatal("ignored failure")
 		}
 		cfg, e = st.Load()
 		must(t, e)
-		if cfg.Revision != 6 || !cfg.Features["files"].Enabled {
+		if cfg.Revision != revision || !cfg.Features["files"].Enabled {
 			t.Fatal("uncommitted settings")
 		}
 		f := cfg.Features["files"]
 		f.Enabled = false
-		must(t, st.Change("files", f, 6, nil))
+		must(t, st.Change("files", f, revision, nil))
 		cfg, e = st.Load()
 		must(t, e)
 		if cfg.Features["files"].Folder != folder["files"] || cfg.Features["files"].Enabled || !cfg.Features["photos"].Enabled {

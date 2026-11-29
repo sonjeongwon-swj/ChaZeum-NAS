@@ -44,6 +44,8 @@ func shareList(kind string, f library.Feature) []managedShare {
 	switch kind {
 	case "files":
 		return []managedShare{share("CZ-Files", f.Folder, true)}
+	case "search":
+		return []managedShare{share("CZ-Search", f.Folder, false)}
 	case "photos":
 		return []managedShare{share("CZ-Photo-In", filepath.Join(f.Folder, "Incoming"), true), share("CZ-Photo-Albums", filepath.Join(f.Folder, "Albums"), false)}
 	case "backup":

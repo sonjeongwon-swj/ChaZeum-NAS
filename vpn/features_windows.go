@@ -103,11 +103,11 @@ func saveFeature(root, kind string, f library.Feature, revision uint64) error {
 		return e
 	}
 	defer unlock()
-	if !server() && !slices.Contains([]string{"backup", "sync"}, kind) {
-		return errors.New("사용자용에서는 내 PC의 백업과 동기화를 설정할 수 있습니다.")
+	if !server() && !slices.Contains([]string{"backup", "sync", "search"}, kind) {
+		return errors.New("이 기능은 서버용에서 설정하세요.")
 	}
 	if f.Enabled && server() {
-		for _, value := range []string{f.Folder, f.Peer} {
+		for _, value := range append(f.Locations(), f.Peer) {
 			if strings.HasPrefix(value, `\\`) {
 				return errors.New("서버에는 이 PC에 연결된 로컬 폴더를 선택하세요.")
 			}
@@ -118,11 +118,24 @@ func saveFeature(root, kind string, f library.Feature, revision uint64) error {
 			}
 		}
 	}
+	if !server() && kind == "search" {
+		if f.Enabled {
+			if _, e := shareHost(f.Folder); e != nil {
+				return e
+			}
+		}
+		return st.Change(kind, f, revision, nil)
+	}
 	if !server() && f.Enabled && f.Peer == "" {
 		return errors.New("접속 가능한 NAS 공유 폴더를 선택하세요.")
 	}
 	if server() {
 		return st.Change(kind, f, revision, func(a, b library.Feature) error {
+			if (kind == "health" || kind == "verify") && b.Enabled {
+				if e := ensureAlarmSource(); e != nil {
+					return e
+				}
+			}
 			if kind == "vpn" && b.Enabled {
 				const name = "차즘 NAS VPN 연결 안내.txt"
 				const guide = "차즘 NAS 6.1 VPN\r\n사용자용 창에서 요청 코드를 복사해 서버 관리자에게 전달하세요. 서버의 기기 등록·관리에서 발급한 승인 코드를 사용자용에 입력합니다. 등록 코드는 해당 기기에서만 사용할 수 있습니다.\r\n"
@@ -193,6 +206,22 @@ func jobContext(ctx context.Context, st library.Store, kind string) (string, err
 	}
 	var message string
 	switch kind {
+	case "health":
+		var alarm string
+		message, alarm, e = readDisks(ctx, f)
+		if e == nil {
+			if e = st.Report(kind, message, alarm == ""); e != nil {
+				return "", e
+			}
+			return message, notifyAlarm(st, kind, alarm)
+		}
+	case "verify":
+		message, e = st.VerifySample(ctx, f.Folder, f.Peer)
+		if e != nil {
+			_ = notifyAlarm(st, kind, e.Error())
+		} else {
+			_ = notifyAlarm(st, kind, "")
+		}
 	case "backup":
 		var id string
 		if server() {
@@ -243,8 +272,12 @@ func watchJobs(ctx context.Context, root string) {
 	}
 	var workers sync.WaitGroup
 	defer workers.Wait()
-	done := make(chan activeJob, 3)
+	done := make(chan activeJob, 5)
 	busy := map[string]bool{}
+	if server() {
+		workers.Add(1)
+		go func() { defer workers.Done(); watchDocuments(ctx, st) }()
+	}
 	var media library.Feature
 	var stopMedia context.CancelFunc
 	var mediaDone chan error
@@ -272,28 +305,34 @@ func watchJobs(ctx context.Context, root string) {
 					default:
 					}
 				}
-				if f != media && stopMedia != nil {
+				if !f.Equal(media) && stopMedia != nil {
 					stopMedia()
 					<-mediaDone
 					stopMedia = nil
 					mediaDone = nil
 					last["media"] = time.Time{}
 				}
-				if f.Enabled && stopMedia == nil && (media != f || time.Since(last["media"]) > 30*time.Second) {
+				if f.Enabled && stopMedia == nil && (!media.Equal(f) || time.Since(last["media"]) > 30*time.Second) {
 					stopMedia, mediaDone = startMedia(ctx, st, f)
 				}
 				media = f
 			}
-			for _, kind := range []string{"backup", "sync", "photos"} {
+			for _, kind := range []string{"backup", "sync", "photos", "health", "verify"} {
 				f := cfg.Features[kind]
 				interval := time.Minute
 				if kind == "backup" {
 					interval = 15 * time.Minute
 				}
-				if !f.Enabled || !server() && kind == "photos" || busy[kind] {
+				if kind == "health" {
+					interval = 5 * time.Minute
+				}
+				if kind == "verify" {
+					interval = 24 * time.Hour
+				}
+				if !f.Enabled || !server() && kind != "sync" && kind != "backup" || busy[kind] {
 					continue
 				}
-				if f == previous[kind] && time.Since(last[kind]) < interval {
+				if f.Equal(previous[kind]) && time.Since(last[kind]) < interval {
 					continue
 				}
 				previous[kind] = f
@@ -374,6 +413,15 @@ func libraryCLI(root string, args []string) error {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	switch args[0] {
+	case "find":
+		if len(args) != 3 {
+			break
+		}
+		out, e := queryDocuments(context.Background(), args[1], args[2], false)
+		if e != nil {
+			return e
+		}
+		return enc.Encode(out)
 	case "get":
 		cfg, e := st.Load()
 		if e != nil {

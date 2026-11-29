@@ -22,11 +22,11 @@ func uninstallEntry(root string) error {
 		return e
 	}
 	defer k.Close()
-	title := "차즘 NAS 6.1 · 사용자용"
+	title := "차즘 NAS 6.2 · 사용자용"
 	if server() {
-		title = "차즘 NAS 6.1 · 서버용"
+		title = "차즘 NAS 6.2 · 서버용"
 	}
-	for n, v := range map[string]string{"DisplayName": title, "DisplayVersion": "6.1.0.0", "Publisher": "ChaZeum NAS", "DisplayIcon": filepath.Join(root, desktopName()), "UninstallString": windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "uninstall"})} {
+	for n, v := range map[string]string{"DisplayName": title, "DisplayVersion": "6.2.0.0", "Publisher": "ChaZeum NAS", "DisplayIcon": filepath.Join(root, desktopName()), "UninstallString": windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "uninstall"})} {
 		if e = k.SetStringValue(n, v); e != nil {
 			return e
 		}

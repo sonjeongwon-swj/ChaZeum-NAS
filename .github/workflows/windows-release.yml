@@ -1,8 +1,8 @@
-name: Verify ChaZeum NAS 6.1.0.0
+name: Verify ChaZeum NAS 6.2.0.0
 on:
   push:
     branches:
-      - upgrade/6.1.0.0
+      - upgrade/6.2.0.0
   workflow_dispatch:
 
 permissions:
@@ -56,7 +56,7 @@ jobs:
       - name: Store the unsigned CI candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ChaZeum-NAS-6.1.0.0-unsigned-QA
+          name: ChaZeum-NAS-6.2.0.0-unsigned-QA
           path: candidate/
           if-no-files-found: error
           retention-days: 30
@@ -64,6 +64,13 @@ jobs:
   windows:
     needs: reproduce
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        round: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      CZ_TEST_ROUND: ${{ matrix.round }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -71,13 +78,38 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ChaZeum-NAS-6.1.0.0-unsigned-QA
+          name: ChaZeum-NAS-6.2.0.0-unsigned-QA
           path: candidate
-      - name: Test server role, dashboard and settings on Windows ten times
+      - name: Test server role, new features, access rights and reinstall on a fresh Windows VM
         shell: pwsh
-        run: ./tests/windows-services-61.ps1
+        run: ./tests/windows-services-62.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ChaZeum-NAS-6.1.0.0-Windows-results
-          path: windows-results.txt
+          name: ChaZeum-NAS-6.2.0.0-Windows-round-${{ matrix.round }}
+          path: |
+            windows-results.txt
+            screenshots/*.png
+          if-no-files-found: error
+
+  client:
+    needs: reproduce
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ChaZeum-NAS-6.2.0.0-unsigned-QA
+          path: candidate
+      - name: Select only the client from the same installer
+        shell: pwsh
+        run: ./tests/windows-client-62.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-NAS-6.2.0.0-client
+          path: |
+            client-results.txt
+            screenshots/client-search.png
           if-no-files-found: error

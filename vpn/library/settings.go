@@ -10,21 +10,35 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
 
-var Kinds = []string{"files", "media", "photos", "backup", "sync", "vpn"}
+var Kinds = []string{"files", "media", "photos", "backup", "sync", "vpn", "health", "verify", "search"}
 
 type Feature struct {
-	Enabled    bool   `json:"enabled"`
-	Configured bool   `json:"configured,omitempty"`
-	Folder     string `json:"folder"`
-	Peer       string `json:"peer,omitempty"`
-	Account    string `json:"account,omitempty"`
-	Address    string `json:"address,omitempty"`
+	Enabled     bool     `json:"enabled"`
+	Configured  bool     `json:"configured,omitempty"`
+	Folder      string   `json:"folder"`
+	Peer        string   `json:"peer,omitempty"`
+	Account     string   `json:"account,omitempty"`
+	Address     string   `json:"address,omitempty"`
+	MoreFolders []string `json:"moreFolders,omitempty"`
+}
+
+func (f Feature) Equal(g Feature) bool {
+	return f.Enabled == g.Enabled && f.Configured == g.Configured && f.Folder == g.Folder &&
+		f.Peer == g.Peer && f.Address == g.Address && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
+}
+
+func (f Feature) Locations() []string {
+	if f.Folder == "" {
+		return nil
+	}
+	return append([]string{f.Folder}, f.MoreFolders...)
 }
 
 type Configuration struct {
@@ -115,12 +129,32 @@ func ValidateFeature(name string, f Feature, cfg Configuration, vault string) (F
 	if !f.Enabled {
 		return f, nil
 	}
+	if name == "health" {
+		if f.Folder == "" || len(f.MoreFolders) > 25 {
+			return f, errors.New("감시할 드라이브 또는 폴더를 1~26개 선택하세요.")
+		}
+		locations := []string{}
+		seen := map[string]bool{}
+		for _, value := range f.Locations() {
+			path, e := Directory(strings.TrimSpace(value))
+			if e != nil {
+				return f, e
+			}
+			if !seen[PathKey(path)] {
+				locations = append(locations, path)
+				seen[PathKey(path)] = true
+			}
+		}
+		f.Folder, f.MoreFolders, f.Peer, f.Account, f.Address = locations[0], locations[1:], "", "", ""
+		return f, nil // Capacity probes never enumerate files or publish the selected paths.
+	}
+	f.MoreFolders = nil
 	var err error
 	f.Folder, err = Directory(strings.TrimSpace(f.Folder))
 	if err != nil {
 		return f, err
 	}
-	if name == "backup" || name == "sync" {
+	if name == "backup" || name == "sync" || name == "verify" {
 		if f.Peer != "" {
 			f.Peer, err = Directory(strings.TrimSpace(f.Peer))
 			if err != nil {
@@ -129,6 +163,9 @@ func ValidateFeature(name string, f Feature, cfg Configuration, vault string) (F
 		}
 		if name == "backup" && f.Peer == "" {
 			return f, errors.New("백업할 원본 폴더를 선택하세요.")
+		}
+		if name == "verify" && f.Peer == "" {
+			return f, errors.New("샘플을 복원해 읽고 지울 점검 폴더를 선택하세요.")
 		}
 		if Overlaps(f.Peer, f.Folder) {
 			return f, errors.New("원본과 대상은 서로 포함하지 않는 폴더여야 합니다.")
@@ -152,7 +189,19 @@ func ValidateFeature(name string, f Feature, cfg Configuration, vault string) (F
 			}
 		}
 		for id, other := range cfg.Features {
-			if id == name || !other.Enabled {
+			if id == name || id == "health" || !other.Enabled {
+				continue
+			}
+			if name == "verify" || id == "verify" {
+				// The verification source may be the backup repository. Work files and
+				// private backup objects must never be published by another feature.
+				if ((name == "verify" && path == f.Folder && id == "backup" && PathKey(path) == PathKey(other.Folder)) ||
+					(id == "verify" && name == "backup" && path == f.Folder && PathKey(path) == PathKey(other.Folder))) && !Overlaps(path, other.Peer) {
+					continue
+				}
+				if Overlaps(path, other.Folder) || Overlaps(path, other.Peer) {
+					return f, errors.New("복원 점검 폴더와 다른 서비스의 데이터 위치를 분리하세요.")
+				}
 				continue
 			}
 			if (name == "vpn" || id == "vpn" || name == "backup" && path == f.Folder || id == "backup" || name == "sync" && id == "photos" || name == "photos" && id == "sync") && Overlaps(path, other.Folder) {
