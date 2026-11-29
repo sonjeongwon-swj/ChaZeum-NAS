@@ -37,5 +37,19 @@ jobs:
       - name: Build the role installers and unified Windows installer
         run: |
           python3 -B tools/build_preview.py
-          python3 -B installer/unified/build.py out/private-6 out/Chazeum-NAS_Setup_6.0.0.1.exe
+          CC=x86_64-w64-mingw32-gcc-posix python3 -B installer/unified/build.py out/private-6 out/Chazeum-NAS_Setup_6.0.0.1.exe
+          x86_64-w64-mingw32-objdump -x out/Chazeum-NAS_Setup_6.0.0.1.exe | head -n 48
+          python3 - <<'PY'
+          import hashlib, struct
+          from pathlib import Path
+          data = Path('out/Chazeum-NAS_Setup_6.0.0.1.exe').read_bytes()
+          pe, = struct.unpack_from('<I', data, 60)
+          count, = struct.unpack_from('<H', data, pe+6)
+          opt_size, = struct.unpack_from('<H', data, pe+20)
+          for index in range(count):
+              header = pe+24+opt_size+40*index
+              name = data[header:header+8].strip(b'\0').decode()
+              size, start = struct.unpack_from('<II', data, header+16)
+              print(name, size, hashlib.sha256(data[start:start+size]).hexdigest())
+          PY
           sha256sum -c release/6.0.0.1-preview.sha256
