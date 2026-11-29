@@ -24,7 +24,7 @@ public static class CzFixtureReader {
         EnumWindows(delegate(IntPtr w,IntPtr ignored){
             uint owner;GetWindowThreadProcessId(w,out owner);if(owner!=pid)return true;
             var s=new StringBuilder(600);GetWindowText(w,s,s.Capacity);
-            if(s.ToString()!="차즘 NAS 6.2.0.0 통합 설치")return true;
+            if(s.ToString()!="차즘 NAS 6.2.0.1 통합 설치")return true;
             bool hasText=false;
             EnumChildWindows(w,delegate(IntPtr child,IntPtr unused){
                 s.Clear();GetWindowText(child,s,s.Capacity);

@@ -13,7 +13,7 @@
 #include "payload_hashes.h"
 
 #define PATH_CHARS 32768
-static const WCHAR title[] = L"차즘 NAS 6.2.0.0 통합 설치";
+static const WCHAR title[] = L"차즘 NAS 6.2.0.1 통합 설치";
 
 typedef struct {
     int id;
@@ -199,6 +199,8 @@ static DWORD install_selected(const WCHAR *program_files, const Role *role) {
     if (error) {
         if (lock) CloseHandle(lock);
         LocalFree(descriptor);
+        if (error == ERROR_INSTALL_ALREADY_RUNNING)
+            return report_error(L"같은 역할의 차즘 NAS 설치 창이 열려 있습니다. 작업 표시줄에서 먼저 연 설치 창의 안내를 확인하세요.", error);
         return report_error(L"이 역할의 설치를 시작하지 못했습니다.", error);
     }
     BOOL created = CreateDirectoryW(stage, &sa);

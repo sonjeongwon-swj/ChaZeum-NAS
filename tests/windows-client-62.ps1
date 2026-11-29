@@ -11,12 +11,12 @@ function Wait-UI([scriptblock]$condition){
     [ChaZeumTestDialogs]::VisibleText() | ForEach-Object {Write-Host $_}
     throw 'Client UI condition timed out'
 }
-$setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.2.0.0.exe').Path
+$setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.2.0.1.exe').Path
 $expected=Get-Content -LiteralPath 'candidate/SHA256SUMS-unsigned.txt' | Where-Object {$_.EndsWith([IO.Path]::GetFileName($setup))}
 if(($expected -split '\s+')[0] -ne (Get-FileHash -LiteralPath $setup).Hash){throw 'Candidate digest mismatch'}
 $process=Start-Process -FilePath $setup -PassThru
 $w=Wait-UI {
-    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치')
+    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.1 통합 설치')
     if([CzWindow]::IsWindowVisible($h)){
         [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($h,[ref]$owner)
         if($owner -eq $process.Id){$h}
@@ -25,6 +25,7 @@ $w=Wait-UI {
 if(-not [CzFixtureReader]::Post($w,0x466,[IntPtr]202,[IntPtr]::Zero)){throw 'Client selection failed'}
 $null=Wait-UI { (Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue).Status -eq 'Running' }
 if(Get-Service 'ChaZeumNAS6Server' -ErrorAction SilentlyContinue){throw 'Client choice also installed server'}
+if((Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\ChazeumNAS\SixTransport\Client').Binding -ne ''){throw 'The fresh client has an unexpected server binding'}
 # An elevated setup asks the user to use the actual Start menu shortcut.
 $null=Wait-UI {
     if([CzFixtureReader]::ConfirmClientSetup($process.Id)){return $true}

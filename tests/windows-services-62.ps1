@@ -9,7 +9,7 @@ if($round -lt 1 -or $round -gt 10){throw 'Invalid virtual test round'}
 if($round -eq 1){. "$PSScriptRoot/capture-window.ps1"}
 $fixture=Join-Path $env:RUNNER_TEMP ('ChaZeum62-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
-$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.2.0.0.exe'
+$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.2.0.1.exe'
 $app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
 $service='ChaZeumNAS6Server'
 $admin=[Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -55,7 +55,7 @@ function Show-TestState {
 function Install-Server {
     $process=Start-Process -FilePath $unified -PassThru
     $chooser=Wait-For {
-        $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치')
+        $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.1 통합 설치')
         if($w -ne [IntPtr]::Zero){
             [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($w,[ref]$owner)
             if($owner -eq $process.Id -and [CzWindow]::IsWindowVisible($w)){$w}
@@ -67,7 +67,7 @@ function Install-Server {
     $handle=Wait-For { $win=Window;if([CzWindow]::IsWindowVisible($win) -and [CzWindow]::GetDlgItem($win,108) -ne [IntPtr]::Zero){$win} } 'native server dashboard'
     $null=Wait-For {(Get-Service $service).Status -eq 'Running'} 'server service Running'
     if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Client service was installed'}
-    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.2.0.0'){throw 'Wrong installer version'}
+    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.2.0.1'){throw 'Wrong installer version'}
     return $handle
 }
 function Close-Window($handle){
@@ -84,6 +84,8 @@ if (-not $lan) {throw 'The test requires a private LAN IPv4 interface'}
 $http=[Net.Http.HttpClient]::new([Net.Http.HttpClientHandler]@{UseProxy=$false})
 $http.Timeout=[TimeSpan]::FromSeconds(4)
 $win=Install-Server
+$binding=(Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\ChazeumNAS\SixTransport\Server').Binding
+if(($binding -split '\|')[-1] -cne [Environment]::MachineName){throw 'The saved SMB account domain differs from the actual Windows NetBIOS name'}
 $initial=Library @('get')
 foreach($f in $initial.features.PSObject.Properties){if($f.Value.enabled -or $f.Value.folder){throw 'Installer selected a data path'}}
 if(@($initial.features.PSObject.Properties).Count -ne 9){throw 'Missing server features'}

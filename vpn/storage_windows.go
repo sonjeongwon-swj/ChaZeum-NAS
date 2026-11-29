@@ -7,7 +7,6 @@ import (
 	"golang.org/x/sys/windows/registry"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 	"unsafe"
 )
@@ -136,6 +135,17 @@ func saveConfig(root string, c Config) error {
 	return atomicFile(filepath.Join(path, "config.dpapi"), enc)
 }
 
+// Windows qualifies local SMB accounts with the computer's short name.
+// Its physical DNS label can be longer or entirely different.
+func localAccountDomain() (string, error) {
+	var buf [windows.MAX_COMPUTERNAME_LENGTH + 1]uint16
+	size := uint32(len(buf))
+	if err := windows.GetComputerNameEx(windows.ComputerNamePhysicalNetBIOS, &buf[0], &size); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buf[:size]), nil
+}
+
 // Serialize admin edits across processes with an exclusive handle inside the protected vault.
 func withConfig(root string, edit func(*Config) error) error {
 	p, e := secretDir(root)
@@ -158,22 +168,13 @@ func withConfig(root string, edit func(*Config) error) error {
 	c, e := loadConfig(root)
 	newConfig := os.IsNotExist(e)
 	if e != nil {
-		if !os.IsNotExist(e) {
+		if !newConfig {
 			return e
 		}
-		pc, e := os.Hostname()
+		c, e = initialConfig(server(), localAccountDomain)
 		if e != nil {
 			return e
 		}
-		c.PC = strings.Split(pc, ".")[0]
-		if !validPC(c.PC) {
-			return errors.New("Windows 컴퓨터 이름을 확인할 수 없습니다.")
-		}
-		c.Secret, e = privateKey()
-		if e != nil {
-			return e
-		}
-		c.Port = defaultPort
 	}
 	if edit != nil {
 		if e = edit(&c); e != nil {

@@ -43,6 +43,27 @@ type Config struct {
 	Registration *Grant
 }
 
+func initialConfig(isServer bool, accountDomain func() (string, error)) (Config, error) {
+	c := Config{Port: defaultPort}
+	if isServer {
+		// Clients use the server name from their grant, never their own name.
+		name, err := accountDomain()
+		if err != nil {
+			return Config{}, fmt.Errorf("Windows의 로컬 계정용 컴퓨터 이름을 읽을 수 없습니다: %w", err)
+		}
+		if !validPC(name) {
+			return Config{}, errors.New("Windows의 로컬 계정용 컴퓨터 이름을 NAS 연결 정보에 사용할 수 없습니다.")
+		}
+		c.PC = name
+	}
+	secret, err := privateKey()
+	if err != nil {
+		return Config{}, err
+	}
+	c.Secret = secret
+	return c, nil
+}
+
 func privateKey() (string, error) {
 	k, e := ecdh.X25519().GenerateKey(rand.Reader)
 	if e != nil {
