@@ -145,19 +145,7 @@ func finishInstall(root string) error {
 	if e = ensureService(root); e != nil {
 		return e
 	}
-	// Common Start Menu shortcut opens the correct role with the user's own token.
-	ps, e := powershellPath()
-	if e != nil {
-		return e
-	}
-	name := "차즘 NAS 사용자용"
-	if server() {
-		name = "차즘 NAS 서버용"
-	}
-	script := `$ErrorActionPreference='Stop';$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonPrograms')) ($env:CZ_LINK+'.lnk')));$s.TargetPath=$env:CZ_TARGET;$s.IconLocation=$env:CZ_ICON+',0';$s.Save()`
-	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", script)
-	cmd.Env = append(os.Environ(), "CZ_LINK="+name, "CZ_TARGET="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_ICON="+filepath.Join(root, desktopName()))
-	if e = cmd.Run(); e != nil {
+	if e = createShortcut(root); e != nil {
 		return e
 	}
 	return uninstallEntry(root)

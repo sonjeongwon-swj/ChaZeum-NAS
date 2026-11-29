@@ -218,6 +218,9 @@ func applyVersion(root string, parts []installedPart, finish func() error) (resu
 				if err == nil {
 					err = stopRole(s)
 					if s != nil {
+						if err == nil && svcHandle == nil {
+							err = s.Delete()
+						}
 						s.Close()
 					}
 					m.Disconnect()
