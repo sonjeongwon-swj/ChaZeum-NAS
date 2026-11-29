@@ -8,4 +8,4 @@ Windows 탐색기, iOS·iPadOS 파일 앱과 Mac Finder는 SMB로 연결합니�
 
 이 개발 브랜치의 CI 파일은 서명 전 검수용입니다. 게시자 승인 후 서명된 최종 설치본의 SHA-256을 별도로 발행합니다. [사용 안내](vpn/사용%20안내.txt) · [코드 서명](CODE_SIGNING.md) · [6.0.0.1 소스 및 검증](https://github.com/sonjeongwon-swj/ChaZeum-NAS/tree/release/6.0.0.1)
 
-Debian 13에서 Go 1.25.6, GCC, LLVM 19, GNU binutils, MinGW-w64와 Python을 사용합니다. 동일 커밋을 두 개의 독립 경로에 체크아웃한 뒤 각각 `python3 -B tools/build_preview.py`를 실행합니다. `python3 -B tools/check_candidate.py 첫번째경로 두번째경로 출력경로`는 두 개의 역할 프로그램과 화면 프로그램을 대조한 뒤 통합 파일을 두 번 빌드해 바이트와 해시를 검증합니다. [가상 시험 워크플로](.github/workflows/windows-release.yml) · [라이선스](LICENSE)
+Debian 13에서 Go 1.27.4, GCC, LLVM 19, GNU binutils, MinGW-w64와 Python을 사용합니다. 동일 커밋을 두 개의 독립 경로에 체크아웃한 뒤 각각 `python3 -B tools/build_preview.py`를 실행합니다. `python3 -B tools/check_candidate.py 첫번째경로 두번째경로 출력경로`는 두 개의 역할 프로그램과 화면 프로그램을 대조한 뒤 통합 파일을 두 번 빌드해 바이트와 해시를 검증합니다. [가상 시험 워크플로](.github/workflows/windows-release.yml) · [라이선스](LICENSE)

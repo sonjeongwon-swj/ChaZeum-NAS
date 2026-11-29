@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,6 +14,9 @@ import (
 // UploadBackup maintains one private client namespace in the selected receiving share.
 // A server-side snapshot of the receiving share can restore any previously saved version.
 func UploadBackup(source, receiving, stateDir string) (string, error) {
+	return UploadBackupContext(context.Background(), source, receiving, stateDir)
+}
+func UploadBackupContext(ctx context.Context, source, receiving, stateDir string) (string, error) {
 	if Overlaps(source, receiving) || Overlaps(source, stateDir) || Overlaps(receiving, stateDir) {
 		return "", errors.New("원본·공유·설정 폴더는 서로 다른 위치여야 합니다.")
 	}
@@ -62,11 +66,11 @@ func UploadBackup(source, receiving, stateDir string) (string, error) {
 		return "", err
 	}
 	defer dst.Close()
-	now, err := scan(src, record.Files, nil)
+	now, err := scan(ctx, src, record.Files, nil)
 	if err != nil {
 		return "", err
 	}
-	remote, err := scan(dst, nil, nil)
+	remote, err := scan(ctx, dst, nil, nil)
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +84,7 @@ func UploadBackup(source, receiving, stateDir string) (string, error) {
 				return "", errors.New("다른 기기가 변경한 백업 파일이 있습니다: " + name)
 			}
 		}
-		if err = copyRecord(src, name, dst, name, v); err != nil {
+		if err = copyRecord(ctx, src, name, dst, name, v); err != nil {
 			return "", err
 		}
 	}
@@ -92,7 +96,7 @@ func UploadBackup(source, receiving, stateDir string) (string, error) {
 		if v, exists := remote[name]; exists && same(v, before) {
 			// Preserve a deleted file until the first scheduled server snapshot observes it.
 			saved := path.Join(".chazeum-removed", v.SHA, name)
-			if err = copyRecord(dst, name, dst, saved, v); err != nil {
+			if err = copyRecord(ctx, dst, name, dst, saved, v); err != nil {
 				return "", err
 			}
 			if err = dst.Remove(filepath.FromSlash(name)); err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -168,7 +168,9 @@ func ValidateFeature(name string, f Feature, cfg Configuration, vault string) (F
 
 // Change serializes competing administrators and rejects a form opened against stale settings.
 func (s Store) Change(name string, feature Feature, revision uint64, apply func(Feature, Feature) error) error {
-	return s.transaction(true, func(tx *bolt.Tx) error {
+	var previous Feature
+	applied := false
+	result := s.transaction(true, func(tx *bolt.Tx) error {
 		cfg, err := readConfig(tx)
 		if err != nil {
 			return err
@@ -196,10 +198,18 @@ func (s Store) Change(name string, feature Feature, revision uint64, apply func(
 			return err
 		}
 		if apply != nil {
-			return apply(old, feature)
+			if err = apply(old, feature); err != nil {
+				return err
+			}
+			previous = old
+			applied = true
 		}
 		return nil
 	})
+	if result != nil && applied {
+		return errors.Join(result, apply(feature, previous))
+	}
+	return result
 }
 
 func Unique() (string, error) {

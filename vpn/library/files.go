@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -37,10 +38,13 @@ func openDir(directory string) (*os.Root, error) {
 	}
 	return os.OpenRoot(real)
 }
-func scan(root *os.Root, old Inventory, include func(string) bool) (Inventory, error) {
+func scan(ctx context.Context, root *os.Root, old Inventory, include func(string) bool) (Inventory, error) {
 	result := Inventory{}
 	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
 			return err
 		}
 		if name == "." {
@@ -69,7 +73,7 @@ func scan(root *os.Root, old Inventory, include func(string) bool) (Inventory, e
 		}
 		defer f.Close()
 		digest := sha256.New()
-		n, err := io.Copy(digest, f)
+		n, err := io.Copy(digest, readContext{ctx, f})
 		if err != nil {
 			return err
 		}
@@ -118,7 +122,19 @@ func atomicWrite(root *os.Root, name string, fn func(*os.File) error) error {
 	}
 	return root.Rename(tmp, filepath.FromSlash(name))
 }
-func copyRecord(src *os.Root, from string, dst *os.Root, to string, want Record) error {
+
+type readContext struct {
+	ctx    context.Context
+	source io.Reader
+}
+
+func (r readContext) Read(p []byte) (int, error) {
+	if e := r.ctx.Err(); e != nil {
+		return 0, e
+	}
+	return r.source.Read(p)
+}
+func copyRecord(ctx context.Context, src *os.Root, from string, dst *os.Root, to string, want Record) error {
 	if !localName(from) || !isHash(want.SHA) {
 		return errors.New("파일 목록을 검증할 수 없습니다.")
 	}
@@ -129,7 +145,7 @@ func copyRecord(src *os.Root, from string, dst *os.Root, to string, want Record)
 	defer f.Close()
 	err = atomicWrite(dst, to, func(out *os.File) error {
 		hash := sha256.New()
-		n, err := io.Copy(io.MultiWriter(out, hash), f)
+		n, err := io.Copy(io.MultiWriter(out, hash), readContext{ctx, f})
 		if err != nil {
 			return err
 		}
@@ -170,6 +186,9 @@ func same(a, b Record) bool { return a.SHA == b.SHA }
 
 // A completed manifest is the commit point. An interrupted backup leaves the previous snapshots readable.
 func Backup(source, repository string) (string, error) {
+	return BackupContext(context.Background(), source, repository)
+}
+func BackupContext(ctx context.Context, source, repository string) (string, error) {
 	if Overlaps(source, repository) {
 		return "", errors.New("백업 원본과 보관 위치가 겹칩니다.")
 	}
@@ -193,7 +212,7 @@ func Backup(source, repository string) (string, error) {
 			return "", err
 		}
 	}
-	current, err := scan(src, old, nil)
+	current, err := scan(ctx, src, old, nil)
 	if err != nil {
 		return "", err
 	}
@@ -219,7 +238,7 @@ func Backup(source, repository string) (string, error) {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
-		if err = copyRecord(src, k, dst, blob, v); err != nil {
+		if err = copyRecord(ctx, src, k, dst, blob, v); err != nil {
 			return "", err
 		}
 	}
@@ -289,7 +308,7 @@ func Restore(repository, id, target string) (string, error) {
 			restored.Close()
 			return "", errors.New("손상된 백업 목록입니다.")
 		}
-		if err = copyRecord(src, "objects/"+entry.SHA[:2]+"/"+entry.SHA, restored, name, entry); err != nil {
+		if err = copyRecord(context.Background(), src, "objects/"+entry.SHA[:2]+"/"+entry.SHA, restored, name, entry); err != nil {
 			restored.Close()
 			return "", err
 		}

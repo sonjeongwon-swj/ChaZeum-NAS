@@ -287,6 +287,13 @@ func (d *dashWindow) reload() error {
 	return nil
 }
 func (d *dashWindow) status() {
+	if server() {
+		state := "중지"
+		if serviceRunning() {
+			state = "실행 중"
+		}
+		setText(d.controls[roleID], "서버 서비스 · "+state)
+	}
 	if d.busy {
 		return
 	}

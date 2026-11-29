@@ -17,19 +17,22 @@ jobs:
       - name: Install the build tools
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends git curl ca-certificates tar gzip gcc libc6-dev binutils libllvm19 python3 python3-pypdf gcc-mingw-w64-x86-64 python3-impacket
+          apt-get install -y --no-install-recommends git curl ca-certificates tar gzip gcc libc6-dev binutils libllvm19 python3 python3-pypdf gcc-mingw-w64-x86-64 python3-venv
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Install the Go release used for this build
         run: |
-          curl --fail --show-error --silent --location --retry 3 https://go.dev/dl/go1.25.6.linux-amd64.tar.gz -o /tmp/chazeum-go.tar.gz
-          echo 'f022b6aad78e362bcba9b0b94d09ad58c5a70c6ba3b7582905fababf5fe0181a  /tmp/chazeum-go.tar.gz' | sha256sum -c -
+          curl --fail --show-error --silent --location --retry 3 https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/chazeum-go.tar.gz
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  /tmp/chazeum-go.tar.gz' | sha256sum -c -
           tar -xzf /tmp/chazeum-go.tar.gz -C /opt
           echo /opt/go/bin >> "$GITHUB_PATH"
       - name: Run ten fresh six-service integration rounds
         run: |
           set -eu
+          python3 -m venv /tmp/chazeum-smb-test
+          /tmp/chazeum-smb-test/bin/pip install --disable-pip-version-check 'impacket==0.13.0'
+          export PATH=/tmp/chazeum-smb-test/bin:$PATH
           (cd vpn && go mod download && go mod verify)
           for round in $(seq 1 10); do
             echo "Starting integration round $round"

@@ -52,6 +52,10 @@ function Close-Window($handle){
     $p=Get-Process -Id $owner
     if(-not $p.CloseMainWindow() -or -not $p.WaitForExit(10000)){throw 'Dashboard close failed'}
 }
+$lan=(Get-NetIPConfiguration | Where-Object {$_.IPv4DefaultGateway -and $_.IPv4Address} | Select-Object -First 1).IPv4Address.IPAddress
+if (@($lan).Count -ne 1) {throw 'The test requires a private LAN IPv4 interface'}
+$http=[Net.Http.HttpClient]::new([Net.Http.HttpClientHandler]@{UseProxy=$false})
+$http.Timeout=[TimeSpan]::FromSeconds(4)
 $win=Install-Server
 $initial=Library @('get')
 foreach($f in $initial.features.PSObject.Properties){if($f.Value.enabled -or $f.Value.folder){throw 'Installer selected a data path'}}
@@ -60,7 +64,7 @@ $identity=(Get-FileHash -LiteralPath $vault).Hash
 $summary=@()
 for($round=1;$round -le 10;$round++) {
     $roundPath=Join-Path $fixture ("round-$round")
-    foreach($part in 'files','receive','versions','restored','photos','sync','paired'){
+    foreach($part in 'files','receive','versions','restored','photos','sync','paired','media','vpn'){
         New-Item -ItemType Directory -Path (Join-Path $roundPath $part) -Force | Out-Null
     }
     # Select a real page, edit a real folder/account and save using its native dashboard controls.
@@ -91,12 +95,20 @@ for($round=1;$round -le 10;$round++) {
     if(@(Get-ChildItem -File -Recurse (Join-Path $roundPath 'photos/Albums')).Count -ne 1){throw 'Photo import'}
     [IO.File]::WriteAllText((Join-Path $roundPath 'paired/sync.txt'),$marker);$null=Library @('run','sync')
     if([IO.File]::ReadAllText((Join-Path $roundPath 'sync/sync.txt')) -ne $marker){throw 'Synchronization'}
+    Set-Feature 'vpn' @{enabled=$true;folder=(Join-Path $roundPath 'vpn')}
+    if(-not (Test-Path -LiteralPath (Join-Path $roundPath 'vpn/차즘 NAS VPN 연결 안내.txt'))){throw 'VPN setup guide'}
+    $clip="round-$round.mp4";[IO.File]::WriteAllText((Join-Path $roundPath ("media/"+$clip)),$marker)
+    Set-Feature 'media' @{enabled=$true;folder=(Join-Path $roundPath 'media');address=$lan}
+    $mediaID=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($clip)).TrimEnd('=').Replace('+','-').Replace('/','_')
+    $null=Wait-For {
+        try { ($http.GetStringAsync("http://${lan}:17610/media/$mediaID").GetAwaiter().GetResult()) -eq $marker }catch { $false }
+    } 'media HTTP service on the selected LAN and current folder'
     Close-Window $win
     $win=Install-Server
     $current=Library @('get')
     if($current.features.files.folder -ne (Join-Path $roundPath 'files') -or (Get-FileHash $vault).Hash -ne $identity){throw 'Reinstall changed settings'}
     if([IO.File]::ReadAllText((Join-Path $roundPath 'files/check.txt')) -ne $marker){throw 'Reinstall touched data'}
-    $summary+="Round $round PASS - real dashboard, server-only reinstall, service Running, SMB read/write, backup restore, photo and sync"
+    $summary+="Round $round PASS - real dashboard, server-only reinstall, service Running, SMB read/write, backup restore, photo, sync, media playback bytes and VPN setting"
     Write-Host $summary[-1]
 }
 Close-Window $win

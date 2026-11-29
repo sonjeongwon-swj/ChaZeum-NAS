@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,6 +15,9 @@ import (
 )
 
 func Sync(leftDir, rightDir, stateDir string) error {
+	return SyncContext(context.Background(), leftDir, rightDir, stateDir)
+}
+func SyncContext(ctx context.Context, leftDir, rightDir, stateDir string) error {
 	if Overlaps(leftDir, rightDir) || Overlaps(leftDir, stateDir) || Overlaps(rightDir, stateDir) {
 		return errors.New("동기화 양쪽과 내부 기록 위치가 겹칩니다.")
 	}
@@ -39,11 +43,11 @@ func Sync(leftDir, rightDir, stateDir string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	a, err := scan(left, base, nil)
+	a, err := scan(ctx, left, base, nil)
 	if err != nil {
 		return err
 	}
-	b, err := scan(right, base, nil)
+	b, err := scan(ctx, right, base, nil)
 	if err != nil {
 		return err
 	}
@@ -61,7 +65,7 @@ func Sync(leftDir, rightDir, stateDir string) error {
 	next := Inventory{}
 	keepBeforeRemove := func(root *os.Root, name string, v Record) error {
 		dest := "sync-recovery/" + hex.EncodeToString(pair[:8]) + "/" + v.SHA + "/" + name
-		if err := copyRecord(root, name, state, dest, v); err != nil {
+		if err := copyRecord(ctx, root, name, state, dest, v); err != nil {
 			return err
 		}
 		info, err := root.Stat(filepath.FromSlash(name))
@@ -89,7 +93,7 @@ func Sync(leftDir, rightDir, stateDir string) error {
 				}
 				continue
 			}
-			if err = copyRecord(right, n, left, n, y); err != nil {
+			if err = copyRecord(ctx, right, n, left, n, y); err != nil {
 				return err
 			}
 			next[n] = y
@@ -100,17 +104,17 @@ func Sync(leftDir, rightDir, stateDir string) error {
 				}
 				continue
 			}
-			if err = copyRecord(left, n, right, n, x); err != nil {
+			if err = copyRecord(ctx, left, n, right, n, x); err != nil {
 				return err
 			}
 			next[n] = x
 		case zok && same(x, z):
-			if err = copyRecord(right, n, left, n, y); err != nil {
+			if err = copyRecord(ctx, right, n, left, n, y); err != nil {
 				return err
 			}
 			next[n] = y
 		case zok && same(y, z):
-			if err = copyRecord(left, n, right, n, x); err != nil {
+			if err = copyRecord(ctx, left, n, right, n, x); err != nil {
 				return err
 			}
 			next[n] = x
@@ -122,13 +126,13 @@ func Sync(leftDir, rightDir, stateDir string) error {
 					return errors.New("동기화 충돌 사본 이름이 이미 사용 중입니다.")
 				}
 			}
-			if err = copyRecord(right, n, left, conflict, y); err != nil {
+			if err = copyRecord(ctx, right, n, left, conflict, y); err != nil {
 				return err
 			}
-			if err = copyRecord(right, n, right, conflict, y); err != nil {
+			if err = copyRecord(ctx, right, n, right, conflict, y); err != nil {
 				return err
 			}
-			if err = copyRecord(left, n, right, n, x); err != nil {
+			if err = copyRecord(ctx, left, n, right, n, x); err != nil {
 				return err
 			}
 			next[n] = x
@@ -152,6 +156,9 @@ type PhotoEntry struct {
 }
 
 func ImportPhotos(folder, stateDir string) (int, error) {
+	return ImportPhotosContext(context.Background(), folder, stateDir)
+}
+func ImportPhotosContext(ctx context.Context, folder, stateDir string) (int, error) {
 	albumRoot, err := openDir(folder)
 	if err != nil {
 		return 0, err
@@ -183,7 +190,7 @@ func ImportPhotos(folder, stateDir string) (int, error) {
 	for n, e := range prior {
 		last[n] = e.Record
 	}
-	now, err := scan(inbox, last, PhotoType)
+	now, err := scan(ctx, inbox, last, PhotoType)
 	if err != nil {
 		return 0, err
 	}
@@ -201,7 +208,7 @@ func ImportPhotos(folder, stateDir string) (int, error) {
 				continue
 			}
 		}
-		if err = copyRecord(inbox, n, albumRoot, album, v); err != nil {
+		if err = copyRecord(ctx, inbox, n, albumRoot, album, v); err != nil {
 			return count, err
 		}
 		prior[n] = PhotoEntry{v, album}

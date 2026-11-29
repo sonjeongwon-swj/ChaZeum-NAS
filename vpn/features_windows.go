@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -41,10 +42,20 @@ func featureLock(st library.Store, kind string) (func(), error) {
 	if !slices.Contains(library.Kinds, kind) {
 		return nil, errors.New("서비스 종류를 확인하세요.")
 	}
-	h, e := windows.CreateFile(wide(filepath.Join(st.Directory, kind+".lock")), windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
-	if errors.Is(e, windows.ERROR_SHARING_VIOLATION) {
-		return nil, errors.New("이 서비스의 다른 작업이 진행 중입니다.")
+	var h windows.Handle
+	var e error
+	deadline := time.Now().Add(1800 * time.Millisecond)
+	for {
+		h, e = windows.CreateFile(wide(filepath.Join(st.Directory, kind+".lock")), windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		if !errors.Is(e, windows.ERROR_SHARING_VIOLATION) {
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("이 서비스의 다른 작업이 진행 중입니다.")
+		}
+		time.Sleep(80 * time.Millisecond)
 	}
+
 	if e != nil {
 		return nil, e
 	}
@@ -164,6 +175,9 @@ func vpnAllowed(root string) bool {
 	return st.LegacyVPN()
 }
 func usefulJob(st library.Store, kind string) (string, error) {
+	return jobContext(context.Background(), st, kind)
+}
+func jobContext(ctx context.Context, st library.Store, kind string) (string, error) {
 	unlock, e := featureLock(st, kind)
 	if e != nil {
 		return "", e
@@ -182,22 +196,22 @@ func usefulJob(st library.Store, kind string) (string, error) {
 	case "backup":
 		var id string
 		if server() {
-			id, e = library.Backup(f.Peer, f.Folder)
+			id, e = library.BackupContext(ctx, f.Peer, f.Folder)
 			message = "백업 시점 " + id
 		} else {
-			id, e = library.UploadBackup(f.Folder, f.Peer, st.Directory)
+			id, e = library.UploadBackupContext(ctx, f.Folder, f.Peer, st.Directory)
 			message = "NAS 백업 폴더 " + id
 		}
 	case "sync":
 		if f.Peer == "" && server() {
 			message = "CZ-Sync 공유 준비"
 		} else {
-			e = library.Sync(f.Folder, f.Peer, st.Directory)
+			e = library.SyncContext(ctx, f.Folder, f.Peer, st.Directory)
 			message = "양쪽 폴더 동기화 완료"
 		}
 	case "photos":
 		var n int
-		n, e = library.ImportPhotos(f.Folder, st.Directory)
+		n, e = library.ImportPhotosContext(ctx, f.Folder, st.Directory)
 		message = fmt.Sprintf("앨범에 새 사진·영상 %d개 정리", n)
 	default:
 		return "", errors.New("이 서비스에는 수동 실행 작업이 없습니다.")
@@ -227,6 +241,8 @@ func watchJobs(ctx context.Context, root string) {
 		kind string
 		when time.Time
 	}
+	var workers sync.WaitGroup
+	defer workers.Wait()
 	done := make(chan activeJob, 3)
 	busy := map[string]bool{}
 	var media library.Feature
@@ -282,7 +298,8 @@ func watchJobs(ctx context.Context, root string) {
 				}
 				previous[kind] = f
 				busy[kind] = true
-				go func(k string) { _, _ = usefulJob(st, k); done <- activeJob{k, time.Now()} }(kind)
+				workers.Add(1)
+				go func(k string) { defer workers.Done(); _, _ = jobContext(ctx, st, k); done <- activeJob{k, time.Now()} }(kind)
 			}
 			if !server() && !cfg.Features["backup"].Enabled && !cfg.Features["sync"].Enabled {
 				return
