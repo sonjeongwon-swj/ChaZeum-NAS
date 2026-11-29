@@ -99,6 +99,15 @@ func (d *dashWindow) drawButton(param uintptr) bool {
 	if item.State&4 != 0 {
 		fg = rgb(122, 135, 147)
 	}
+	// Owner-drawn controls paint their whole surface, including the area
+	// outside the rounded outline. Match the surrounding panel there.
+	surface := stockWhite()
+	if sidebar {
+		surface = d.navBrush
+	} else if id == refreshID {
+		surface = d.baseBrush
+	}
+	gui.NewProc("FillRect").Call(item.DC, uintptr(unsafe.Pointer(&box)), surface)
 	rounded(item.DC, box, bg, border, d.px(12))
 	if isNav && id-100 == d.selected {
 		fill(item.DC, rect{box.Left + int32(d.px(4)), box.Top + int32(d.px(9)), box.Left + int32(d.px(7)), box.Bottom - int32(d.px(9))}, orange)

@@ -90,6 +90,7 @@ type dashWindow struct {
 	complete                         chan workDone
 	busy                             bool
 	resultFolder                     string
+	resultSummary                    string
 	resultFiles                      []string
 	cardBottom                       int
 }
@@ -310,6 +311,7 @@ func (d *dashWindow) reload() error {
 	setText(d.controls[runID], runLabel)
 	if p.ID == "search" && (!f.Enabled || d.resultFolder != f.Folder) {
 		d.resultFiles = nil
+		d.resultSummary = ""
 		winSend.Call(d.controls[resultsID], 0x184, 0, 0)
 	}
 	setText(d.controls[peerID], f.Peer)
@@ -380,6 +382,10 @@ func (d *dashWindow) status() {
 	}
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
+	if p.ID == "search" && f.Enabled && f.Folder == d.resultFolder && d.resultSummary != "" {
+		d.setStatus(d.resultSummary)
+		return
+	}
 	if !server() && (p.ID == "files" || p.ID == "vpn") {
 		d.setStatus("서버에 등록한 Windows 계정과 기기 승인 정보를 사용합니다.")
 		return
@@ -568,6 +574,10 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		if r.search != nil && d.cfg.Features["search"].Folder == r.folder && d.cfg.Features["search"].Enabled {
 			d.resultFiles = r.search.Files
 			d.resultFolder = r.folder
+			d.resultSummary = ""
+			if r.err == nil {
+				d.resultSummary = r.message
+			}
 			box := d.controls[resultsID]
 			winSend.Call(box, 0x184, 0, 0)
 			for _, n := range d.resultFiles {
@@ -584,7 +594,7 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			d.setStatus(r.message)
 		}
 		return 0, true
-	case 0x138:
+	case 0x135, 0x138:
 		id := d.back[l]
 		color, bg, brush := ink, paper, d.baseBrush
 		if id == brandID || id == roleID {
@@ -593,7 +603,7 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		if id == alertID {
 			color = rgb(146, 50, 24)
 		}
-		if id == folderLabel || id == peerLabel || id == extraLabel {
+		if id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel {
 			bg = rgb(255, 255, 255)
 			brush = stockWhite()
 		}

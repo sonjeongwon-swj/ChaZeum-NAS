@@ -55,3 +55,9 @@ if ((Get-SmbShareAccess -Name CZ-Search | Where-Object AccountName -Like ("*\"+$
 $null=Wait-For {[CzWindow]::Read($win,4) -eq '문서 검색 서버'} 'server search page'
 [CzWindow]::Set($win,26,$keyword);[CzWindow]::Click($win,17)
 $null=Wait-For { [CzWindow]::Send([CzWindow]::Item($win,27),0x18b,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -gt 0 } 'search result in the native dashboard'
+if ($round -eq 1) {
+    Save-Window $win 'search-results'
+    [CzWindow]::Click($win,107)
+    $null=Wait-For { [CzWindow]::Read($win,4) -eq '백업 복원 점검' -and [CzWindow]::Read($win,21).Contains('SHA-256') } 'verified sample on screen'
+    Save-Window $win 'verified-backup'
+}
