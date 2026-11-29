@@ -7,7 +7,7 @@ typedef uint32_t U32; typedef int32_t I32; typedef uint16_t U16; typedef uint8_t
 #define BAD ((H)(N)-1)
 #define HKCU ((H)(N)(I32)0x80000001)
 #define HKLM ((H)(N)(I32)0x80000002)
-#define PRODUCT L"차즘 NAS 6.0 비공개 시험판"
+#define PRODUCT L"차즘 NAS 6.1"
 #define SRVKEY L"Software\\ChazeumNAS\\SixPreview\\Server"
 #define CLIKEY L"Software\\ChazeumNAS\\SixPreview\\Client"
 int rootpath(T); H brandicon(H inst,int small);

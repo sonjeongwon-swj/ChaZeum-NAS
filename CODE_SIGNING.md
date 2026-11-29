@@ -1,6 +1,6 @@
 # Code signing policy
 
-ChaZeum NAS is a free, MIT-licensed Windows file-sharing project maintained by [sonjeongwon-swj](https://github.com/sonjeongwon-swj). Version 6.0.0.1 is being prepared for SignPath Foundation review. At publication of this source, the project has no confirmed Foundation approval or signed 6.0.0.1 release.
+ChaZeum NAS is a free, MIT-licensed Windows file-sharing project maintained by [sonjeongwon-swj](https://github.com/sonjeongwon-swj). The Foundation has acknowledged receipt of the application for the project. Version 6.1.0.0 is a development candidate. The project has no confirmed production signing approval or signed 6.1.0.0 release.
 
 ## Scope and approval
 

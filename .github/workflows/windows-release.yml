@@ -34,10 +34,11 @@ jobs:
           /tmp/chazeum-smb-test/bin/pip install --disable-pip-version-check 'impacket==0.13.0'
           export PATH=/tmp/chazeum-smb-test/bin:$PATH
           (cd vpn && go mod download && go mod verify)
+          (cd vpn && go test -c -tags smblive -o /tmp/chazeum-smb-integration .)
           for round in $(seq 1 10); do
             echo "Starting integration round $round"
             (cd vpn && go test -count=1 -v ./...)
-            python3 tests/live_smb.py
+            setpriv --reuid=nobody --regid=nogroup --clear-groups env PATH=/tmp/chazeum-smb-test/bin:/usr/bin:/bin /tmp/chazeum-smb-test/bin/python tests/live_smb.py --test-binary /tmp/chazeum-smb-integration
             echo "Round $round PASS" >> linux-results.txt
           done
       - name: Rebuild twice and compare all five Windows binaries

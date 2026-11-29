@@ -9,7 +9,7 @@ static Board disk,shown;static int row,col,reqR,reqC;static H online,numbers,hea
 static U32 fetchhome(H a){(void)a;readboard(&disk,reqR,reqC);PostMessageW(win,0x8004,0,0);return 0;}
 static void easy(void){
  H t=label(L"내 NAS 현황",25,63,734,39);SendMessageW(t,0x30,(uintptr_t)titlefont,1);mini=box(L"Windows에서 공유 상태를 읽고 있습니다…",25,105,738,70,507);online=widget(L"STATIC",L"현재 접속한 NAS 아이디: 확인 중",0,26,180,735,24,508);
- btn(L"+ 드라이브·폴더",25,209,179,ADDPATH);btn(L"+ 아이디·권한",214,209,169,ADDID);btn(L"6.0 기기 승인",395,209,177,SETUP6);btn(L"새로 고침",582,209,178,SVCVIEW);
+ btn(L"+ 드라이브·폴더",25,209,179,ADDPATH);btn(L"+ 아이디·권한",214,209,169,ADDID);btn(L"기기 승인",395,209,177,SETUP6);btn(L"새로 고침",582,209,178,SVCVIEW);
  numbers=widget(L"STATIC",L"차즘 공유 권한",0,26,249,739,24,509);label(L"공유 이름 / 원래 위치",26,278,222,25);
  for(int c=0;c<3;c++)headers[c]=widget(L"STATIC",L"",0x80,265+165*c,278,158,27,550+c);
  for(int r=0;r<4;r++){rows[r]=widget(L"STATIC",L"",0x80,26,304+r*38,232,37,560+r);for(int c=0;c<3;c++){tiles[r][c]=widget(L"BUTTON",L"",0x10000,263+c*165,304+r*38,159,33,CELL+3*r+c);ShowWindow(tiles[r][c],0);}}
@@ -28,7 +28,7 @@ static U32 fetchhome(H a){(void)a;mapstatus(&lookup,miniState,CNT(miniState));Po
 static void applyhome(void){SetWindowTextW(mini,miniState);}
 static void easy(void){
  W hide[4]={0};hiddenMini=getstr(HKCU,CLIKEY,L"HideMini",hide,4)&&eq(hide,L"1");H h=label(L"내 NAS 드라이브",26,64,746,38);SendMessageW(h,0x30,(uintptr_t)titlefont,1);
- if(!validend(&known)){label(L"처음 한 번 기기 등록을 열어 서버 관리자에게 승인을 받으세요.",26,104,737,27);btn(L"6.0 기기 등록",26,133,230,SETUP6);}else{W v[94]=L"내 서버:  ";cat(v,94,known.machine);cat(v,94,L"   ·   ");cat(v,94,known.ip);label(v,26,113,730,31);}
+ if(!validend(&known)){label(L"처음 한 번 기기 등록을 열어 서버 관리자에게 승인을 받으세요.",26,104,737,27);btn(L"기기 등록",26,133,230,SETUP6);}else{W v[94]=L"내 서버:  ";cat(v,94,known.machine);cat(v,94,L"   ·   ");cat(v,94,known.ip);label(v,26,113,730,31);}
  line(0,L"NAS 아이디",175,0,256);line(1,L"암호",210,1,256);combo(3,L"내 PC 드라이브 문자",246);for(int i=0;i<26;i++){W d[]={(W)('A'+i),':',0};item(3,d);}pickline(2,L"공유 이름 (자동 찾기)",285);
  label(L"서버 PC, 집 안 네트워크, 집 밖 VPN을 자동으로 확인합니다.",26,319,730,27);
  btn(L"드라이브 연결",25,357,174,MAP);btn(L"저장한 연결 해제",210,357,175,UNMAP);btn(L"로그인 때 자동 연결",396,357,188,AUTOON);btn(L"자동 연결 끄기",596,357,166,AUTOOFF);

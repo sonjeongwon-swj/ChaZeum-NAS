@@ -1,4 +1,4 @@
-"""Build the two private Windows x64 single-file installers from this source."""
+"""Build the two Windows x64 role installers from this source."""
 from pathlib import Path
 import argparse, hashlib, subprocess, os, tempfile, shutil, sys, urllib.request, zipfile, json
 import build
@@ -9,6 +9,7 @@ vpn=root/'vpn'
 payload=vpn/'payload'
 parser=argparse.ArgumentParser()
 parser.add_argument('--go',default='go')
+parser.add_argument('--signed-desktops',type=Path,help='Previously verified SignPath desktop outputs for the roles signing stage')
 parser.add_argument('--wintun-zip',type=Path)
 parser.add_argument('--output',type=Path,default=root/'out'/'private-6')
 args=parser.parse_args()
@@ -40,7 +41,13 @@ with tempfile.TemporaryDirectory() as temp:
     for role in ['Server','Client']:
         r=role.upper() if role=='Server' else 'USER'
         desktop=root/'out'/('Chazeum-NAS_'+r+'.exe')
-        shutil.copyfile(desktop,payload/'desktop.exe')
+        embedded=desktop
+        if args.signed_desktops:
+            sys.path.insert(0,str(root/'release'))
+            from verify_payload import match_payload
+            embedded=args.signed_desktops / desktop.name
+            match_payload(desktop.read_bytes(),embedded.read_bytes())
+        shutil.copyfile(embedded,payload/'desktop.exe')
         res=t/role;res.mkdir();build.resource(res,role=='Server')
         syso=vpn/'version_windows_amd64.syso';go_resource_object(res/'resource.obj',syso)
         try:
@@ -48,6 +55,6 @@ with tempfile.TemporaryDirectory() as temp:
             subprocess.run([go,'build','-trimpath','-buildvcs=false','-ldflags',f'-s -w -H=windowsgui -X main.role={role}','-o',out,'.'],cwd=vpn,env={**os.environ,'CGO_ENABLED':'0','GOOS':'windows','GOARCH':'amd64'},check=True)
             b=out.read_bytes()
             assert pe_resources(b)==pe_resources(desktop.read_bytes()),'Windows installer resource mismatch'
-            assert desktop.read_bytes() in b and (payload/'wintun.dll').read_bytes() in b
+            assert embedded.read_bytes() in b and (payload/'wintun.dll').read_bytes() in b
             print(role,len(b),hashlib.sha256(b).hexdigest(),flush=True)
         finally:syso.unlink(missing_ok=True)
