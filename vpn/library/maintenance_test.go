@@ -169,14 +169,26 @@ func hwpFixture(t *testing.T, term string) []byte {
 	copy(b[11*512:], comp.Bytes())
 	return b
 }
-func TestDocumentFormats(t *testing.T) {
-	folder := t.TempDir()
+func makeSearchDocuments(t *testing.T, folder string) {
 	const needle = "문서찾기"
 	officeFixture(t, filepath.Join(folder, "agenda.hwpx"), "Contents/section0.xml", "<sec><p><t>문서</t><t>찾기</t></p></sec>")
 	officeFixture(t, filepath.Join(folder, "meeting.docx"), "word/document.xml", "<document><p><r><t>문서</t></r><r><t>찾기</t></r></p></document>")
 	must(t, os.WriteFile(filepath.Join(folder, "archive.hwp"), hwpFixture(t, needle), 0600))
 	must(t, os.WriteFile(filepath.Join(folder, "m.pdf"), pdfFixture("fulltextproof"), 0600))
 	must(t, os.WriteFile(filepath.Join(folder, "broken.pdf"), []byte("unreadable"), 0600))
+}
+func TestExportWindowsSearchDocuments(t *testing.T) {
+	out := os.Getenv("CZ_WINDOWS_SEARCH_FIXTURES")
+	if out == "" {
+		t.Skip("only used by the Windows QA artifact build")
+	}
+	must(t, os.MkdirAll(out, 0700))
+	makeSearchDocuments(t, out)
+}
+func TestDocumentFormats(t *testing.T) {
+	folder := t.TempDir()
+	makeSearchDocuments(t, folder)
+	const needle = "문서찾기"
 	res, e := SearchDocuments(context.Background(), folder, needle)
 	must(t, e)
 	if !slices.Equal(res.Files, []string{"agenda.hwpx", "archive.hwp", "meeting.docx"}) {

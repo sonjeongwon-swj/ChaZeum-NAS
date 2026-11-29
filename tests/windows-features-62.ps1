@@ -33,6 +33,9 @@ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($fixtureUs
 Set-Acl -LiteralPath $documents -AclObject $acl
 $keyword='text'+$round
 [IO.File]::WriteAllText((Join-Path $documents 'allowed.txt'),$keyword)
+Get-ChildItem -LiteralPath 'candidate/test-fixtures' -File | ForEach-Object{
+    [IO.File]::WriteAllBytes((Join-Path $documents $_.Name),[IO.File]::ReadAllBytes($_.FullName))
+}
 $hidden=Join-Path $documents ($keyword+'-restricted.txt'); [IO.File]::WriteAllText($hidden,$keyword)
 $acl=Get-Acl -LiteralPath $hidden
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($fixtureUser.SID,'ReadData','Deny'))
@@ -41,6 +44,10 @@ Set-Feature 'search' @{enabled=$true;folder=$documents;account=($env:COMPUTERNAM
 $null=Wait-For { $s=Library @('status','search'); $s.ok -and $s.message.Contains('CZ-Search') } 'authenticated search server'
 $reply=([CzFixtureReader]::Find($readerName,$readerPass,$keyword) | ConvertFrom-Json)
 if ($reply.error -or $reply.mode -ne '서버 검색' -or @($reply.files).Count -ne 1 -or $reply.files[0] -ne 'allowed.txt') {throw 'Search returned incorrect results for a restricted Windows user'}
+$pdf=[CzFixtureReader]::Find($readerName,$readerPass,'fulltextproof')|ConvertFrom-Json
+if (@($pdf.files).Count -ne 1 -or $pdf.files[0] -ne 'm.pdf'){throw ("PDF body search failed on Windows. " + ($pdf | ConvertTo-Json -Compress))}
+$korean=[CzFixtureReader]::Find($readerName,$readerPass,'문서찾기')|ConvertFrom-Json
+if (@($korean.files).Count -ne 3 -or 'archive.hwp' -notin $korean.files -or 'agenda.hwpx' -notin $korean.files -or 'meeting.docx' -notin $korean.files){throw ("HWP, HWPX or DOCX body search failed on Windows. " + ($korean | ConvertTo-Json -Compress))}
 $normal=Library @('find',("\\$env:COMPUTERNAME\CZ-Search"),$keyword)
 if ('allowed.txt' -notin $normal.files){throw 'Search via normal NAS client operation failed'}
 if ((Get-SmbShareAccess -Name CZ-Search | Where-Object AccountName -Like ("*\"+$readerName)).AccessRight -ne 'Read'){throw 'The document share must be read-only'}

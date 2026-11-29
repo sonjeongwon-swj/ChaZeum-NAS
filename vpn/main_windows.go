@@ -189,6 +189,7 @@ func launchSettings(root, self string) error {
 	return cmd.Run()
 }
 func run() error {
+	if len(os.Args)==3 && os.Args[1]=="document-text" {return documentWorker(os.Args[2])}
 	root, e := rootDir()
 	if e != nil {
 		return e

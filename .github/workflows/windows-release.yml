@@ -54,6 +54,7 @@ jobs:
           cp linux-results.txt candidate/
           cp "vpn/사용 안내.txt" candidate/
           cp vpn/mac-backup.sh candidate/
+          (cd vpn && CZ_WINDOWS_SEARCH_FIXTURES="$GITHUB_WORKSPACE/candidate/test-fixtures" go test -run '^TestExportWindowsSearchDocuments$' -count=1 ./library)
       - name: Store the unsigned CI candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

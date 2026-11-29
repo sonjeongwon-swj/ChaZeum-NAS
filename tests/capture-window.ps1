@@ -16,9 +16,14 @@ $null = [CzCapture]::SetProcessDPIAware()
 $out = New-Item -ItemType Directory -Path screenshots -Force
 function Save-Window([IntPtr]$handle, [string]$name) {
     $rect = [CzCapture+Rect]::new()
-    if (-not [CzCapture]::GetWindowRect($handle, [ref]$rect)) { throw 'No window bounds' }
-    $width = $rect.Right - $rect.Left
-    $height = $rect.Bottom - $rect.Top
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        if (-not [CzCapture]::GetWindowRect($handle, [ref]$rect)) { throw 'No window bounds' }
+        $width = $rect.Right - $rect.Left
+        $height = $rect.Bottom - $rect.Top
+        if ($width -ge 300 -and $height -ge 150) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
     if ($width -lt 300 -or $height -lt 150) { throw "Unexpected $name bounds ($width x $height)" }
     $bitmap = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
     try {

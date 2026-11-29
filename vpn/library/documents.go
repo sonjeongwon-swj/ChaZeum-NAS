@@ -21,7 +21,7 @@ import (
 	"github.com/richardlehane/mscfb"
 )
 
-const maxDocSize = 32 << 20
+const MaxDocumentBytes = 32 << 20
 const maxText = 8 << 20
 
 var errLarge = errors.New("본문 추출 범위를 초과한 문서입니다.")
@@ -33,6 +33,11 @@ type SearchResults struct {
 }
 
 func SearchDocuments(ctx context.Context, folder, query string) (SearchResults, error) {
+	return SearchWithReader(ctx, folder, query, DocumentText)
+}
+
+// Callers may run complex document formats in a time- and memory-limited reader.
+func SearchWithReader(ctx context.Context, folder, query string, extract func(context.Context, io.ReaderAt, int64, string) (string, error)) (SearchResults, error) {
 	var result SearchResults
 	query = strings.ToLower(strings.Join(strings.Fields(query), " "))
 	if query == "" || utf8.RuneCountInString(query) > 150 {
@@ -84,7 +89,11 @@ func SearchDocuments(ctx context.Context, folder, query string) (SearchResults, 
 		}
 		match := strings.Contains(strings.ToLower(name), query)
 		if !match {
-			content, e := documentText(ctx, f, info.Size(), ext)
+			if info.Size() > MaxDocumentBytes {
+				result.Skipped++
+				return nil
+			}
+			content, e := extract(ctx, f, info.Size(), ext)
 			if e != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -110,7 +119,7 @@ func SearchDocuments(ctx context.Context, folder, query string) (SearchResults, 
 	return result, err
 }
 
-func documentText(ctx context.Context, f io.ReaderAt, size int64, ext string) (text string, err error) {
+func DocumentText(ctx context.Context, f io.ReaderAt, size int64, ext string) (text string, err error) {
 	// Format errors in third-party readers may be reported as panics.
 	defer func() {
 		if recover() != nil {
@@ -118,7 +127,7 @@ func documentText(ctx context.Context, f io.ReaderAt, size int64, ext string) (t
 			err = errors.New("문서 본문을 읽을 수 없습니다.")
 		}
 	}()
-	if size < 0 || size > maxDocSize {
+	if size < 0 || size > MaxDocumentBytes {
 		return "", errLarge
 	}
 	in := io.NewSectionReader(f, 0, size)

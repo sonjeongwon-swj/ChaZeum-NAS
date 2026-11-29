@@ -10,7 +10,8 @@ $results = foreach ($id in $ids) {
         $part = $parts | Where-Object { $_.AccessPaths -contains $id } | Select-Object -First 1
         if ($null -ne $part) {
             $disk = Get-Disk -Number $part.DiskNumber
-            $row.State = [int]$disk.HealthStatus
+            $state = $disk.CimInstanceProperties['HealthStatus']
+            if ($null -ne $state -and $null -ne $state.Value) {$row.State = [int]$state.Value}
             $match = @($physical | Where-Object {
                 ($disk.UniqueId -and $_.UniqueId -eq $disk.UniqueId) -or
                 ($disk.SerialNumber -and $_.SerialNumber -and $_.SerialNumber.Trim() -eq $disk.SerialNumber.Trim())

@@ -40,12 +40,23 @@ public static class CzFixtureReader {
         int err=Marshal.GetLastWin32Error();return new IOException(step+" (Windows "+err+"): "+new System.ComponentModel.Win32Exception(err).Message);
     }
 
+    private static SafePipeHandle OpenSearch() {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (true) {
+            var handle = CreateFile(@"\\.\pipe\ChaZeumNAS6Documents",0x12019b,0,IntPtr.Zero,3,0x120000,IntPtr.Zero);
+            if (!handle.IsInvalid) return handle;
+            int error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            if ((error != 2 && error != 231) || timer.Elapsed.TotalSeconds >= 4)
+                throw new System.ComponentModel.Win32Exception(error, "Could not open the selected user's search pipe (" + error + ")");
+            System.Threading.Thread.Sleep(100);
+        }
+    }
     public static string Find(string name, string password, string keyword) {
         SafeAccessTokenHandle token;
         if (!LogonUser(name, Environment.MachineName, password, 2, 0, out token)) throw WinError("Fixture user logon");
         using (token) return WindowsIdentity.RunImpersonated(token, delegate {
-            using (var handle = CreateFile(@"\\.\pipe\ChaZeumNAS6Documents",0x12019b,0,IntPtr.Zero,3,0x120000,IntPtr.Zero)) {
-                if (handle.IsInvalid) throw WinError("Open the selected user's search pipe");
+            using (var handle = OpenSearch()) {
                 using (var p = new NamedPipeClientStream(PipeDirection.InOut, false, true, handle)) {
                     byte[] q = Encoding.UTF8.GetBytes("\""+keyword+"\"");
                     p.Write(BitConverter.GetBytes(q.Length),0,4); p.Write(q,0,q.Length); p.Flush();

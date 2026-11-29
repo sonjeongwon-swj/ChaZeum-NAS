@@ -58,13 +58,13 @@ function Install-Server {
         $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치')
         if($w -ne [IntPtr]::Zero){
             [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($w,[ref]$owner)
-            if($owner -eq $process.Id){$w}
+            if($owner -eq $process.Id -and [CzWindow]::IsWindowVisible($w) -and [CzWindow]::GetDlgItem($w,201) -ne [IntPtr]::Zero){$w}
         }
     } 'installer role selection'
     if($round -eq 1 -and -not (Test-Path -LiteralPath 'screenshots/setup.png')){Save-Window $chooser 'setup'}
     if(-not [CzFixtureReader]::Post($chooser,0x466,[IntPtr]201,[IntPtr]::Zero)){throw 'Server selection failed'}
     if(-not $process.WaitForExit(60000) -or $process.ExitCode -ne 0){Show-TestState;throw 'The role-selection installer did not finish'}
-    $handle=Wait-For { $win=Window;if($win -ne [IntPtr]::Zero){$win} } 'native server dashboard'
+    $handle=Wait-For { $win=Window;if([CzWindow]::IsWindowVisible($win) -and [CzWindow]::GetDlgItem($win,108) -ne [IntPtr]::Zero){$win} } 'native server dashboard'
     $null=Wait-For {(Get-Service $service).Status -eq 'Running'} 'server service Running'
     if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Client service was installed'}
     if((Get-Item $unified).VersionInfo.FileVersion -ne '6.2.0.0'){throw 'Wrong installer version'}
@@ -75,8 +75,12 @@ function Close-Window($handle){
     $p=Get-Process -Id $owner
     if(-not $p.CloseMainWindow() -or -not $p.WaitForExit(10000)){throw 'Dashboard close failed'}
 }
-$lan=(Get-NetIPConfiguration | Where-Object {$_.IPv4DefaultGateway -and $_.IPv4Address} | Select-Object -First 1).IPv4Address.IPAddress
-if (@($lan).Count -ne 1) {throw 'The test requires a private LAN IPv4 interface'}
+$lan=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+    Where-Object { $_.OperationalStatus -eq 'Up' -and $_.GetIPProperties().GatewayAddresses.Count -gt 0 } |
+    ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+    Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and $_.Address.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
+    ForEach-Object { $_.Address.IPAddressToString } | Select-Object -First 1
+if (-not $lan) {throw 'The test requires a private LAN IPv4 interface'}
 $http=[Net.Http.HttpClient]::new([Net.Http.HttpClientHandler]@{UseProxy=$false})
 $http.Timeout=[TimeSpan]::FromSeconds(4)
 $win=Install-Server

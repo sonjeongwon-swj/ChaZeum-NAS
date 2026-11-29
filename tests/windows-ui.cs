@@ -11,6 +11,7 @@ public static class CzWindow {
  [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr w,int id);
  [DllImport("user32")] public static extern IntPtr GetLastActivePopup(IntPtr w);
  [DllImport("user32")] public static extern bool IsWindowEnabled(IntPtr w);
+ [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr w);
  [DllImport("user32",EntryPoint="SendMessageW")] public static extern IntPtr Send(IntPtr w,int m,IntPtr a,IntPtr b);
  [DllImport("user32",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr PutText(IntPtr w,int m,IntPtr a,string b);
  [DllImport("user32",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr ReadText(IntPtr w,int m,IntPtr a,StringBuilder b);

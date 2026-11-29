@@ -168,7 +168,7 @@ func searchAsCaller(ctx context.Context, h windows.Handle, folder, query string,
 			return result, os.ErrPermission
 		}
 	}
-	return library.SearchDocuments(ctx, folder, query)
+	return library.SearchWithReader(ctx, folder, query, readDocument)
 }
 func serveSearchRequest(ctx context.Context, h windows.Handle, st library.Store, feature library.Feature, sid *windows.SID) {
 	session, cancel := context.WithTimeout(ctx, 65*time.Second)
@@ -284,9 +284,22 @@ func watchDocuments(ctx context.Context, st library.Store) {
 func queryPipe(ctx context.Context, host, query string) (searchReply, error) {
 	var out searchReply
 	path := wide(`\\` + host + `\pipe\` + searchPipe)
-	h, e := windows.CreateFile(path, pipeAccess, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IMPERSONATION, 0)
-	if e != nil {
-		return out, e
+	var h windows.Handle
+	var e error
+	until := time.Now().Add(4 * time.Second)
+	for {
+		h, e = windows.CreateFile(path, pipeAccess, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IMPERSONATION, 0)
+		if e == nil {
+			break
+		}
+		if (!errors.Is(e, windows.ERROR_PIPE_BUSY) && !errors.Is(e, windows.ERROR_FILE_NOT_FOUND)) || time.Now().After(until) {
+			return out, e
+		}
+		select {
+		case <-ctx.Done():
+			return out, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	defer windows.CloseHandle(h)
 	// Verify the service's SYSTEM ownership before sending the first message.
@@ -339,6 +352,6 @@ func queryDocuments(ctx context.Context, folder, query string, local bool) (sear
 		return out, fmt.Errorf("Windows 계정으로 검색 공유를 먼저 연결하세요: %w", err)
 	}
 	out = searchReply{Mode: "SMB 공유 검색"}
-	out.SearchResults, e = library.SearchDocuments(ctx, folder, query)
+	out.SearchResults, e = library.SearchWithReader(ctx, folder, query, readDocument)
 	return out, e
 }

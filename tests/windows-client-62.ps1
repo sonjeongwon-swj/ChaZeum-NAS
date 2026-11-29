@@ -15,7 +15,7 @@ $setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.2.0.0.exe').Path
 $expected=Get-Content -LiteralPath 'candidate/SHA256SUMS-unsigned.txt' | Where-Object {$_.EndsWith([IO.Path]::GetFileName($setup))}
 if(($expected -split '\s+')[0] -ne (Get-FileHash -LiteralPath $setup).Hash){throw 'Candidate digest mismatch'}
 $process=Start-Process -FilePath $setup -PassThru
-$w=Wait-UI { $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치');if($h -ne [IntPtr]::Zero){$h} }
+$w=Wait-UI { $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치');if([CzWindow]::IsWindowVisible($h) -and [CzWindow]::GetDlgItem($h,202) -ne [IntPtr]::Zero){$h} }
 if(-not [CzFixtureReader]::Post($w,0x466,[IntPtr]202,[IntPtr]::Zero)){throw 'Client selection failed'}
 $null=Wait-UI { (Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue).Status -eq 'Running' }
 if(Get-Service 'ChaZeumNAS6Server' -ErrorAction SilentlyContinue){throw 'Client choice also installed server'}
@@ -28,7 +28,7 @@ if(-not $process.WaitForExit(15000) -or $process.ExitCode -ne 0){throw 'Client s
 $app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Client/ChaZeumVPN.exe'
 $ui=[CzWindow]::FindWindow('ChaZeumNAS62DashboardClient','차즘 NAS 6.2 · 사용자용')
 if($ui -eq [IntPtr]::Zero){$null=Start-Process -FilePath $app -ArgumentList dashboard -PassThru}
-$ui=Wait-UI {$h=[CzWindow]::FindWindow('ChaZeumNAS62DashboardClient','차즘 NAS 6.2 · 사용자용');if($h -ne [IntPtr]::Zero){$h}}
+$ui=Wait-UI {$h=[CzWindow]::FindWindow('ChaZeumNAS62DashboardClient','차즘 NAS 6.2 · 사용자용');if([CzWindow]::IsWindowVisible($h) -and [CzWindow]::GetDlgItem($h,104) -ne [IntPtr]::Zero){$h}}
 [CzWindow]::Click($ui,104)
 $null=Wait-UI {[CzWindow]::Read($ui,4) -eq '문서 검색'}
 if([CzWindow]::Read($ui,8) -ne ''){throw 'Client preselected a search share'}
