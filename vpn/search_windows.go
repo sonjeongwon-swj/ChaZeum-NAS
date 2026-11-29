@@ -19,7 +19,11 @@ import (
 )
 
 const searchPipe = "ChaZeumNAS6Documents"
-const pipeAccess = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.READ_CONTROL | windows.SYNCHRONIZE
+
+// Generic read/write file rights except FILE_APPEND_DATA, which on a named
+// pipe also permits creating a server instance. Include the file attributes
+// required by Windows clients to open and query a duplex byte pipe.
+const pipeAccess = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_WRITE&^windows.FILE_APPEND_DATA
 
 type searchReply struct {
 	library.SearchResults
@@ -181,9 +185,11 @@ func serveSearchRequest(ctx context.Context, h windows.Handle, st library.Store,
 	// Only the dedicated goroutine ever impersonates. All service/database and
 	// transport operations remain on service threads.
 	done := make(chan error, 1)
+	scan, stopScan := context.WithTimeout(session, 40*time.Second)
+	defer stopScan()
 	go func() {
 		var err error
-		response.SearchResults, err = searchAsCaller(session, h, feature.Folder, query, sid)
+		response.SearchResults, err = searchAsCaller(scan, h, feature.Folder, query, sid)
 		done <- err
 	}()
 	if err := <-done; err != nil {
@@ -203,7 +209,7 @@ func serveDocuments(ctx context.Context, st library.Store, f library.Feature) er
 	if e != nil {
 		return e
 	}
-	sd, e := windows.SecurityDescriptorFromString("O:SYG:SYD:P(A;;GA;;;SY)(A;;0x120003;;;BA)(A;;0x120003;;;" + sid.String() + ")")
+	sd, e := windows.SecurityDescriptorFromString(fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;0x%x;;;BA)(A;;0x%x;;;%s)S:(ML;;NW;;;ME)", pipeAccess, pipeAccess, sid.String()))
 	if e != nil {
 		return e
 	}

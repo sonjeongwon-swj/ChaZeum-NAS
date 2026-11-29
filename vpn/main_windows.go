@@ -133,7 +133,7 @@ func finishInstall(root string) error {
 		if err != nil {
 			return err
 		}
-		for _, kind := range []string{"files", "photos", "backup", "sync"} {
+		for _, kind := range managedShareKinds {
 			f := cfg.Features[kind]
 			if f.Enabled {
 				if err = applyShares(kind, f, f); err != nil {

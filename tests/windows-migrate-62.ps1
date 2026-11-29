@@ -1,0 +1,50 @@
+$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable Windows VM required'}
+if(Get-Service 'ChaZeumNAS6*' -ErrorAction SilentlyContinue){throw 'Expected clean VM'}
+Add-Type -Path "$PSScriptRoot/windows-ui.cs"
+Add-Type -Path "$PSScriptRoot/windows-dialogs.cs"
+$old=(Resolve-Path 'baseline/Chazeum-NAS_Setup_6.1.0.0.exe').Path
+$new=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.2.0.0.exe').Path
+if((Get-FileHash -LiteralPath $old).Hash -ne '60e19a643fb91b07df18623b76091becf18547209128c2e3e5ae6dd4e91aad3f'){throw 'Wrong independent 6.1 baseline'}
+$app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
+$vault=Join-Path (Split-Path $app) 'vault/config.dpapi'
+function InstallVersion($installer,$minor){
+    $p=Start-Process -FilePath $installer -ArgumentList '/install-server' -PassThru
+    if(-not $p.WaitForExit(60000) -or $p.ExitCode -ne 0){[ChaZeumTestDialogs]::VisibleText() | Write-Host;throw 'Upgrade installer failed'}
+    $until=[datetime]::UtcNow.AddSeconds(35)
+    do {
+        $h=[CzWindow]::FindWindow(("ChaZeumNAS6"+$minor+"DashboardServer"),("차즘 NAS 6."+$minor+" · 서버용"))
+        if($h -ne [IntPtr]::Zero -and (Get-Service 'ChaZeumNAS6Server').Status -eq 'Running'){return $h}
+        Start-Sleep -Milliseconds 200
+    }while([datetime]::UtcNow -lt $until)
+    throw 'Missing server window or service'
+}
+function Library($arguments,$request=$null){
+    $p=[Diagnostics.ProcessStartInfo]::new();$p.FileName=$app;$p.UseShellExecute=$false;$p.RedirectStandardInput=$true;$p.RedirectStandardOutput=$true;$p.RedirectStandardError=$true
+    $p.StandardInputEncoding=[Text.UTF8Encoding]::new($false);$p.StandardOutputEncoding=[Text.Encoding]::UTF8
+    $p.ArgumentList.Add('library');foreach($a in $arguments){$p.ArgumentList.Add($a)}
+    $proc=[Diagnostics.Process]::Start($p)
+    if($null -ne $request){$proc.StandardInput.Write(($request|ConvertTo-Json -Depth 5 -Compress))}
+    $proc.StandardInput.Close();$out=$proc.StandardOutput.ReadToEnd();$err=$proc.StandardError.ReadToEnd();$proc.WaitForExit()
+    if($proc.ExitCode -ne 0){throw $err};if($out.Trim()){return $out|ConvertFrom-Json}
+}
+$window=InstallVersion $old 1
+$folder=Join-Path $env:RUNNER_TEMP ('cz-migration-'+[guid]::NewGuid().ToString('N'));[void](New-Item -ItemType Directory -Path $folder)
+$marker=Join-Path $folder 'meeting.txt';[IO.File]::WriteAllText($marker,'existing file')
+$before=Library @('get');$account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+Library @('set','files') @{revision=$before.revision;feature=@{enabled=$true;folder=$folder;account=$account}}
+$before=Library @('get');$keyHash=(Get-FileHash -LiteralPath $vault).Hash
+[uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($window,[ref]$owner);$ui=Get-Process -Id $owner
+if(-not $ui.CloseMainWindow() -or -not $ui.WaitForExit(10000)){throw 'Old dashboard did not close'}
+$newWindow=InstallVersion $new 2
+$after=Library @('get')
+if($after.revision -ne $before.revision -or (Get-FileHash -LiteralPath $vault).Hash -ne $keyHash){throw 'Existing identity or configuration revision changed'}
+foreach($kind in 'files','media','photos','backup','sync','vpn'){
+    $a=$before.features.$kind | ConvertTo-Json -Compress
+    $b=$after.features.$kind | ConvertTo-Json -Compress
+    if($a -cne $b){throw "Lost 6.1 setting: $kind"}
+}
+foreach($kind in 'health','verify','search'){if($after.features.$kind.enabled -or $after.features.$kind.folder){throw 'An upgrade selected a new location'}}
+if((Get-SmbShare -Name 'CZ-Files').Path -ne $folder -or [IO.File]::ReadAllText($marker) -ne 'existing file'){throw 'Share or existing file changed'}
+if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Unexpected client role'}
+'PASS - 6.1 to 6.2: old folder, file, SMB share, six settings, VPN identity, role, server window and service verified' | Set-Content 'migration-results.txt'

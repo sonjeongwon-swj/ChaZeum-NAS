@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   reproduce:
@@ -27,7 +28,7 @@ jobs:
           echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  /tmp/chazeum-go.tar.gz' | sha256sum -c -
           tar -xzf /tmp/chazeum-go.tar.gz -C /opt
           echo /opt/go/bin >> "$GITHUB_PATH"
-      - name: Run ten fresh six-service integration rounds
+      - name: Run ten functional rounds, including monitored storage, restore verification and document formats
         run: |
           set -eu
           python3 -m venv /tmp/chazeum-smb-test
@@ -60,6 +61,33 @@ jobs:
           path: candidate/
           if-no-files-found: error
           retention-days: 30
+      - name: Retrieve the independently verified 6.1 migration fixture
+        id: old
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ChaZeum-NAS-6.1.0.0-unsigned-QA
+          path: baseline
+          github-token: ${{ github.token }}
+          run-id: 46235702420
+      - name: Rebuild the public baseline if the old workflow artifact expired
+        if: steps.old.outcome != 'success'
+        run: |
+          set -eu
+          git fetch --depth=1 origin 657da6798539b699df00e76e3879296c28e2f562
+          for work in /tmp/chazeum-61-a /tmp/chazeum-61-b; do
+            mkdir "$work"
+            git archive FETCH_HEAD | tar -x -C "$work"
+            (cd "$work" && python3 -B tools/build_preview.py)
+          done
+          python3 -B /tmp/chazeum-61-a/tools/check_candidate.py /tmp/chazeum-61-a /tmp/chazeum-61-b baseline
+      - name: Verify the migration fixture against the original 6.1 QA digest
+        run: echo '60e19a643fb91b07df18623b76091becf18547209128c2e3e5ae6dd4e91aad3f  baseline/Chazeum-NAS_Setup_6.1.0.0.exe' | sha256sum -c -
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: migration-baseline-6.1
+          path: baseline/Chazeum-NAS_Setup_6.1.0.0.exe
+          retention-days: 1
 
   windows:
     needs: reproduce
@@ -112,4 +140,29 @@ jobs:
           path: |
             client-results.txt
             screenshots/client-search.png
+          if-no-files-found: error
+
+  migration:
+    needs: reproduce
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: migration-baseline-6.1
+          path: baseline
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ChaZeum-NAS-6.2.0.0-unsigned-QA
+          path: candidate
+      - name: Upgrade the actual previous server with its saved settings and files
+        shell: pwsh
+        run: ./tests/windows-migrate-62.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-NAS-6.2.0.0-migration
+          path: migration-results.txt
           if-no-files-found: error

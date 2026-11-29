@@ -117,7 +117,7 @@ func uninstall(root, self string) error {
 		if err != nil {
 			return err
 		}
-		for _, kind := range []string{"files", "photos", "backup", "sync"} {
+		for _, kind := range managedShareKinds {
 			f := cfg.Features[kind]
 			for _, sh := range shareList(kind, f) {
 				if err = removeShare(sh); err != nil {

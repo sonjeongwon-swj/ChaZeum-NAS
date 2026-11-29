@@ -217,10 +217,15 @@ func jobContext(ctx context.Context, st library.Store, kind string) (string, err
 		}
 	case "verify":
 		message, e = st.VerifySample(ctx, f.Folder, f.Peer)
-		if e != nil {
-			_ = notifyAlarm(st, kind, e.Error())
-		} else {
-			_ = notifyAlarm(st, kind, "")
+		if ctx.Err() == nil {
+			alarm := ""
+			if e != nil {
+				alarm = e.Error()
+			}
+			e = errors.Join(e, notifyAlarm(st, kind, alarm))
+			if scheduleErr := st.Report("verify-schedule", verificationScope(f), e == nil); scheduleErr != nil {
+				e = errors.Join(e, scheduleErr)
+			}
 		}
 	case "backup":
 		var id string
@@ -258,6 +263,9 @@ func startMedia(ctx context.Context, st library.Store, f library.Feature) (conte
 		ch <- library.RunMedia(live, f, func() { _ = st.Report("media", "DLNA · "+net.JoinHostPort(f.Address, "17610"), true) })
 	}()
 	return cancel, ch
+}
+func verificationScope(f library.Feature) string {
+	return library.PathKey(f.Folder) + "\n" + library.PathKey(f.Peer)
 }
 func watchJobs(ctx context.Context, root string) {
 	st, e := settingsStore(root)
@@ -331,6 +339,13 @@ func watchJobs(ctx context.Context, root string) {
 				}
 				if !f.Enabled || !server() && kind != "sync" && kind != "backup" || busy[kind] {
 					continue
+				}
+				if kind == "verify" && !f.Equal(previous[kind]) {
+					if when, err := st.Last("verify-schedule"); err == nil && when.Message == verificationScope(f) && time.Since(when.Time) < interval {
+						previous[kind] = f
+						last[kind] = when.Time
+						continue
+					}
 				}
 				if f.Equal(previous[kind]) && time.Since(last[kind]) < interval {
 					continue

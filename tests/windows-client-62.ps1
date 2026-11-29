@@ -21,10 +21,7 @@ $null=Wait-UI { (Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue).
 if(Get-Service 'ChaZeumNAS6Server' -ErrorAction SilentlyContinue){throw 'Client choice also installed server'}
 # An elevated setup asks the user to use the actual Start menu shortcut.
 $null=Wait-UI {
-    $dialog=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.0 통합 설치')
-    if($dialog -ne [IntPtr]::Zero -and ([ChaZeumTestDialogs]::VisibleText() -join " ").Contains('사용자용을 설치했습니다.')){
-        [CzWindow]::Click($dialog,1);return $true
-    }
+    if([CzFixtureReader]::ConfirmClientSetup($process.Id)){return $true}
     $process.HasExited
 }
 if(-not $process.WaitForExit(15000) -or $process.ExitCode -ne 0){throw 'Client setup did not finish'}

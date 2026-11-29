@@ -33,6 +33,7 @@ var shareAdd = netAPI.NewProc("NetShareAdd")
 var shareRead = netAPI.NewProc("NetShareGetInfo")
 var shareDrop = netAPI.NewProc("NetShareDel")
 var netFree = netAPI.NewProc("NetApiBufferFree")
+var managedShareKinds = []string{"files", "photos", "backup", "sync", "search"}
 
 func shareList(kind string, f library.Feature) []managedShare {
 	if !f.Enabled {
