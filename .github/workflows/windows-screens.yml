@@ -1,0 +1,34 @@
+name: Capture the tested 6.1 Windows interface
+on:
+  push:
+    branches:
+      - qa/screens-6.1.0.0
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ChaZeum-NAS-6.1.0.0-unsigned-QA
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 46235702420
+      - name: Capture the chooser and six native server pages in a clean VM
+        shell: pwsh
+        run: ./tests/windows-screens.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-NAS-6.1.0.0-Windows-screens
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 30
