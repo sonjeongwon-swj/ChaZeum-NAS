@@ -1,4 +1,4 @@
-"""Repackage the two verified 6.0.0.1 private installers as one Windows x64 EXE."""
+"""Build one Windows installer after checking both roles against an independent build."""
 import argparse
 import hashlib
 import os
@@ -8,22 +8,22 @@ import subprocess
 import tempfile
 
 SOURCE = Path(__file__).resolve().parent
-VERSION = "6.0.0.1"
-PINS = {
-    "SERVER": "b2dc049052257b5e8a018dda20d23282c078ea3c7d2a21b9052573283d49244a",
-    "USER": "3414591f4771974ef3176cab2274e962bf11725fb58c5ca56a0671f4ac84c014",
-}
+VERSION = (SOURCE.parents[1] / "release" / "VERSION").read_text().strip()
 
 
-def build(originals, destination):
-    cc = os.environ.get("CC", "x86_64-w64-mingw32-gcc")
+def build(originals, destination, reference):
+    if originals.resolve() == reference.resolve():
+        raise ValueError("An independent reference build is required")
+    cc = os.environ.get("CC", "x86_64-w64-mingw32-gcc-posix")
     windres = os.environ.get("WINDRES", "x86_64-w64-mingw32-windres")
     destination = destination.resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="chazeum-setup-") as stage:
         work = Path(stage)
         hashes = []
-        for role, digest in PINS.items():
+        for role in ("SERVER", "USER"):
+            reviewed = reference / f"Chazeum-NAS_{role}_{VERSION}.exe"
+            digest = hashlib.sha256(reviewed.read_bytes()).hexdigest()
             payload = (originals / f"Chazeum-NAS_{role}_{VERSION}.exe").read_bytes()
             if hashlib.sha256(payload).hexdigest() != digest:
                 raise ValueError(f"{role} installer does not match the reviewed release.")
@@ -58,5 +58,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("originals", type=Path, help="Directory containing the two original role installers")
     parser.add_argument("destination", type=Path, help="Path of the unified Windows EXE")
+    parser.add_argument("--reference", required=True, type=Path, help="Independent verified role files from the same revision")
     args = parser.parse_args()
-    build(args.originals, args.destination)
+    build(args.originals, args.destination, args.reference)

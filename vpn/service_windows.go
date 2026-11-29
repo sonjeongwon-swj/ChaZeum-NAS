@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -13,10 +12,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,7 +34,7 @@ func ensureService(root string) error {
 	defer m.Disconnect()
 	s, e := m.OpenService(svcName())
 	if errors.Is(e, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		s, e = m.CreateService(svcName(), filepath.Join(root, "ChaZeumVPN.exe"), mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "차즘 NAS 6.0 " + role + " VPN", Description: "등록된 차즘 NAS 기기 연결"}, "service")
+		s, e = m.CreateService(svcName(), filepath.Join(root, "ChaZeumVPN.exe"), mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "차즘 NAS 6.1 " + role + " 서비스", Description: "차즘 NAS 서비스와 등록한 기기 연결"}, "service")
 	}
 	if e != nil {
 		return e
@@ -61,7 +60,16 @@ func (h handler) Execute(_ []string, control <-chan svc.ChangeRequest, status ch
 	status <- svc.Status{State: svc.StartPending}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); h.watch(ctx) }()
+	go func() {
+		defer close(done)
+		var workers sync.WaitGroup
+		if server() {
+			workers.Add(1)
+			go func() { defer workers.Done(); watchJobs(ctx, h.root) }()
+		}
+		h.watch(ctx)
+		workers.Wait()
+	}()
 	running := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	status <- running
 	for req := range control {
@@ -99,7 +107,7 @@ func (h handler) watch(ctx context.Context) {
 		}
 		sum := sha256.Sum256(raw)
 		c, e := loadConfig(h.root)
-		if e != nil || !server() && c.Registration == nil || server() && len(c.Peers) == 0 {
+		if e != nil || !server() && c.Registration == nil || server() && (len(c.Peers) == 0 || !vpnAllowed(h.root)) {
 			pause(ctx, time.Second)
 			continue
 		}
@@ -121,7 +129,7 @@ func (h handler) watch(ctx context.Context) {
 				watching = false
 			case <-ticker.C:
 				b, e := os.ReadFile(path)
-				if e != nil || sha256.Sum256(b) != sum {
+				if e != nil || sha256.Sum256(b) != sum || server() && !vpnAllowed(h.root) {
 					cancel()
 					<-done
 					watching = false
@@ -137,26 +145,6 @@ func (h handler) watch(ctx context.Context) {
 func powershellPath() (string, error) {
 	s, e := windows.GetSystemDirectory()
 	return filepath.Join(s, `WindowsPowerShell\v1.0\powershell.exe`), e
-}
-func firewall(ctx context.Context, port int, own netip.Addr, root string) error {
-	// All values come from fixed role paths, generated overlay addresses or checked integers.
-	// Rules bind SMB and the echo listener to the VPN interface and virtual subnet.
-	ps, e := powershellPath()
-	if e != nil {
-		return e
-	}
-	network := netip.PrefixFrom(own, 24).Masked()
-	script := `$ErrorActionPreference='Stop';$p='ChaZeumNAS6-';$g='ChaZeum NAS 6 Review';` +
-		`function Rule($n,$proto,$port,$virtual){$id=$p+$n;$rule=Get-NetFirewallRule -PolicyStore PersistentStore -Name $id -ErrorAction SilentlyContinue;if($rule){if($rule.Group -ne $g){throw 'rule conflict'};if($virtual){Set-NetFirewallRule -Name $id -Direction Inbound -Action Allow -Profile Any -Enabled True -InterfaceAlias 'CZNAS6Server' -Protocol $proto -LocalPort $port -LocalAddress $env:CZ_ADDR -RemoteAddress $env:CZ_NET | Out-Null}else{Set-NetFirewallRule -Name $id -Direction Inbound -Action Allow -Profile Any -Enabled True -Program $env:CZ_EXE -Protocol UDP -LocalPort $port | Out-Null}}else{$a=@{Name=$id;DisplayName=$id;Group=$g;Direction='Inbound';Action='Allow';Profile='Any';Protocol=$proto;LocalPort=$port};if($virtual){$a.InterfaceAlias='CZNAS6Server';$a.LocalAddress=$env:CZ_ADDR;$a.RemoteAddress=$env:CZ_NET}else{$a.Program=$env:CZ_EXE};New-NetFirewallRule @a | Out-Null}};` +
-		fmt.Sprintf("Rule 'UDP' UDP %d $false;Rule 'SMB' TCP 445 $true;Rule 'Echo' UDP %d $true;", port, echoPort)
-	op, cancel := context.WithTimeout(ctx, 22*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(op, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
-	cmd.Env = append(os.Environ(), "CZ_ADDR="+own.String(), "CZ_NET="+network.String(), "CZ_EXE="+filepath.Join(root, "ChaZeumVPN.exe"))
-	if e = cmd.Run(); e != nil {
-		return errors.New("VPN 전용 Windows 방화벽 규칙을 적용하지 못했습니다.")
-	}
-	return nil
 }
 func routeOnAdapter(ip netip.Addr, name string) bool {
 	if !ip.Is4() {
@@ -285,13 +273,6 @@ func transport(ctx context.Context, c Config) error {
 			if e = d.IpcSet(peerEntry(p.Key, a.String(), "", false)); e != nil {
 				return e
 			}
-		}
-		root, e := rootDir()
-		if e != nil {
-			return e
-		}
-		if e = firewall(ctx, port, ip, root); e != nil {
-			return e
 		}
 		listener, e := echoListener(net.IP(ip.AsSlice()))
 		if e != nil {

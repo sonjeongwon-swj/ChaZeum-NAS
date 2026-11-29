@@ -3,6 +3,7 @@ module chazeum.local/nas/vpn
 go 1.25.6
 
 require (
+	go.etcd.io/bbolt v1.4.3
 	golang.org/x/sys v0.32.0
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 	golang.zx2c4.com/wireguard/windows v0.5.3

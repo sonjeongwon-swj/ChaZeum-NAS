@@ -156,6 +156,7 @@ func withConfig(root string, edit func(*Config) error) error {
 	}
 	defer windows.CloseHandle(h)
 	c, e := loadConfig(root)
+	newConfig := os.IsNotExist(e)
 	if e != nil {
 		if !os.IsNotExist(e) {
 			return e
@@ -179,8 +180,10 @@ func withConfig(root string, edit func(*Config) error) error {
 			return e
 		}
 	}
-	if e = saveConfig(root, c); e != nil {
-		return e
+	if newConfig || edit != nil {
+		if e = saveConfig(root, c); e != nil {
+			return e
+		}
 	}
 	own := pub(c.Secret)
 	if e = regSet("Request", "CZ6R."+own); e != nil {

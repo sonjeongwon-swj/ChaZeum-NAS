@@ -32,6 +32,12 @@ var desktop []byte
 //go:embed settings.ps1
 var settings string
 
+//go:embed "사용 안내.txt"
+var userGuide []byte
+
+//go:embed mac-backup.sh
+var macHelper []byte
+
 const driverHash = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
 
 func desktopName() string {
@@ -41,7 +47,7 @@ func desktopName() string {
 	return "Chazeum-NAS_USER.exe"
 }
 func pop(msg string) {
-	_, _ = windows.MessageBox(0, wide(msg), wide("차즘 NAS 6.0 · 비공개 시험판"), 0x40)
+	_, _ = windows.MessageBox(0, wide(msg), wide("차즘 NAS 6.1"), 0x40)
 }
 
 type shellInfo struct {
@@ -103,29 +109,38 @@ func install(root, self string) error {
 	if e != nil {
 		return e
 	}
-	// Install once into a version-specific preview. Refuse to overwrite a different
-	// binary (including a running service) without a versioned installer.
-	for _, part := range []struct {
-		name string
-		data []byte
-	}{{"ChaZeumVPN.exe", me}, {"wintun.dll", driver}, {desktopName(), desktop}, {"NOTICE.txt", notices}} {
-		p := filepath.Join(root, part.name)
-		saved, err := os.ReadFile(p)
-		if err == nil {
-			if bytes.Equal(saved, part.data) {
-				continue
-			}
-			return fmt.Errorf("다른 시험판 파일이 이미 있습니다 (%s).", part.name)
-		}
-		if !os.IsNotExist(err) {
-			return err
-		}
-		if e = atomicFile(p, part.data); e != nil {
-			return e
-		}
-	}
+	parts := []installedPart{{"ChaZeumVPN.exe", me}, {"wintun.dll", driver}, {desktopName(), desktop}, {"NOTICE.txt", notices}, {"사용 안내.txt", append([]byte{0xef, 0xbb, 0xbf}, userGuide...)}}
+	return applyVersion(root, parts, func() error { return finishInstall(root) })
+}
+func finishInstall(root string) error {
+	var e error
 	if e = withConfig(root, nil); e != nil {
 		return e
+	}
+	if server() {
+		st, err := settingsStore(root)
+		if err != nil {
+			return err
+		}
+		old, err := loadConfig(root)
+		if err != nil {
+			return err
+		}
+		if err = st.MarkPreviousVPN(len(old.Peers) > 0); err != nil {
+			return err
+		}
+		cfg, err := st.Load()
+		if err != nil {
+			return err
+		}
+		for _, kind := range []string{"files", "photos", "backup", "sync"} {
+			f := cfg.Features[kind]
+			if f.Enabled {
+				if err = applyShares(kind, f, f); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if e = ensureService(root); e != nil {
 		return e
@@ -135,9 +150,9 @@ func install(root, self string) error {
 	if e != nil {
 		return e
 	}
-	name := "차즘 NAS 6.0 사용자용"
+	name := "차즘 NAS 사용자용"
 	if server() {
-		name = "차즘 NAS 6.0 서버용"
+		name = "차즘 NAS 서버용"
 	}
 	script := `$ErrorActionPreference='Stop';$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonPrograms')) ($env:CZ_LINK+'.lnk')));$s.TargetPath=$env:CZ_TARGET;$s.IconLocation=$env:CZ_ICON+',0';$s.Save()`
 	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", script)
@@ -218,13 +233,15 @@ func run() error {
 				}
 			}
 		}
-		verb := "open"
-		if server() {
-			verb = "runas"
-		}
-		return windows.ShellExecute(0, wide(verb), wide(filepath.Join(root, desktopName())), nil, wide(root), 1)
+		return openRole(root, "dashboard")
 	}
 	switch args[0] {
+	case "dashboard":
+		return dashboard(root)
+	case "client-watch":
+		return clientWatch(root)
+	case "library":
+		return libraryCLI(root, args[1:])
 	case "service":
 		return svc.Run(svcName(), handler{root})
 	case "install":
@@ -301,7 +318,7 @@ func run() error {
 }
 func main() {
 	if e := run(); e != nil {
-		if len(os.Args) < 2 || os.Args[1] == "install" || os.Args[1] == "settings" || os.Args[1] == "uninstall" {
+		if len(os.Args) < 2 || os.Args[1] == "install" || os.Args[1] == "dashboard" || os.Args[1] == "settings" || os.Args[1] == "uninstall" {
 			pop(e.Error())
 		} else {
 			fmt.Fprintln(os.Stderr, e)

@@ -8,7 +8,6 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -23,11 +22,11 @@ func uninstallEntry(root string) error {
 		return e
 	}
 	defer k.Close()
-	title := "차즘 NAS 6.0 비공개 시험판 · 사용자용"
+	title := "차즘 NAS 6.1 · 사용자용"
 	if server() {
-		title = "차즘 NAS 6.0 비공개 시험판 · 서버용"
+		title = "차즘 NAS 6.1 · 서버용"
 	}
-	for n, v := range map[string]string{"DisplayName": title, "DisplayVersion": "6.0.0.1", "Publisher": "ChaZeum NAS", "DisplayIcon": filepath.Join(root, desktopName()), "UninstallString": windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "uninstall"})} {
+	for n, v := range map[string]string{"DisplayName": title, "DisplayVersion": "6.1.0.0", "Publisher": "ChaZeum NAS", "DisplayIcon": filepath.Join(root, desktopName()), "UninstallString": windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "uninstall"})} {
 		if e = k.SetStringValue(n, v); e != nil {
 			return e
 		}
@@ -48,7 +47,7 @@ func uninstall(root, self string) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return elevate(self, "uninstall")
 	}
-	yes, _ := windows.MessageBox(0, wide("이 역할의 6.0 시험판·VPN 서비스·기기 등록 키를 제거할까요? 열려 있는 NAS 파일을 먼저 저장하세요."), wide("차즘 NAS 시험판 제거"), 0x124)
+	yes, _ := windows.MessageBox(0, wide("이 역할의 프로그램과 서비스를 제거할까요? 데이터와 설정을 보존합니다. 열려 있는 NAS 파일을 먼저 저장하세요."), wide("차즘 NAS 제거"), 0x124)
 	if yes != 6 {
 		return nil
 	}
@@ -110,31 +109,39 @@ func uninstall(root, self string) error {
 		}
 	}
 	if server() {
-		ps, e := powershellPath()
-		if e != nil {
-			return e
+		st, err := settingsStore(root)
+		if err != nil {
+			return err
 		}
-		script := `$ErrorActionPreference='Stop'; foreach($n in 'UDP','SMB','Echo') {Get-NetFirewallRule -Name ('ChaZeumNAS6-'+$n) -ErrorAction SilentlyContinue | Where-Object {$_.Group -eq 'ChaZeum NAS 6 Review'} | Remove-NetFirewallRule}`
-		if e = exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", script).Run(); e != nil {
-			return e
+		cfg, err := st.Load()
+		if err != nil {
+			return err
 		}
+		for _, kind := range []string{"files", "photos", "backup", "sync"} {
+			f := cfg.Features[kind]
+			for _, sh := range shareList(kind, f) {
+				if err = removeShare(sh); err != nil {
+					return err
+				}
+			}
+		}
+	} else if e = userStartup(root, false); e != nil {
+		return e
 	}
 	programs, e := windows.KnownFolderPath(windows.FOLDERID_CommonPrograms, 0)
 	if e != nil {
 		return e
 	}
-	shortcut := "차즘 NAS 6.0 사용자용.lnk"
+	shortcut := "차즘 NAS 사용자용.lnk"
 	if server() {
-		shortcut = "차즘 NAS 6.0 서버용.lnk"
+		shortcut = "차즘 NAS 서버용.lnk"
 	}
-	paths := []string{filepath.Join(programs, shortcut), filepath.Join(root, "vault", "config.dpapi"), filepath.Join(root, "vault", "edit.lock"), filepath.Join(root, "vault"), filepath.Join(root, desktopName()), filepath.Join(root, "wintun.dll"), filepath.Join(root, "NOTICE.txt"), self, root}
+	paths := []string{filepath.Join(programs, shortcut), filepath.Join(root, desktopName()), filepath.Join(root, "wintun.dll"), filepath.Join(root, "NOTICE.txt"), filepath.Join(root, "사용 안내.txt"), self}
 	for _, p := range paths {
 		if e = removeInstalled(p); e != nil {
 			return e
 		}
 	}
-	if e = registry.DeleteKey(registry.LOCAL_MACHINE, regKey()); e != nil && !errors.Is(e, windows.ERROR_FILE_NOT_FOUND) {
-		return e
-	}
+	_ = regSet("Ready", "")
 	return registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey())
 }

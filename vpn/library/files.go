@@ -1,0 +1,305 @@
+package library
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Record struct {
+	Size     int64  `json:"size"`
+	Modified int64  `json:"modified"`
+	SHA      string `json:"sha256"`
+}
+type Inventory map[string]Record
+
+func localName(name string) bool {
+	return fs.ValidPath(name) && name != "." && !strings.ContainsAny(name, "\\:") && filepath.IsLocal(filepath.FromSlash(name))
+}
+func isHash(value string) bool {
+	b, err := hex.DecodeString(value)
+	return err == nil && len(b) == sha256.Size && value == strings.ToLower(value)
+}
+func openDir(directory string) (*os.Root, error) {
+	real, err := Directory(directory)
+	if err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(real)
+}
+func scan(root *os.Root, old Inventory, include func(string) bool) (Inventory, error) {
+	result := Inventory{}
+	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if name == "." {
+			return nil
+		}
+		if !localName(name) || d.Type()&os.ModeSymlink != 0 || internalName(d.Name()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || !d.Type().IsRegular() || include != nil && !include(name) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if before, ok := old[name]; ok && before.Size == info.Size() && before.Modified == info.ModTime().UnixNano() && isHash(before.SHA) {
+			result[name] = before
+			return nil
+		}
+		f, err := root.Open(filepath.FromSlash(name))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		digest := sha256.New()
+		n, err := io.Copy(digest, f)
+		if err != nil {
+			return err
+		}
+		after, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if n != info.Size() || after.Size() != n || !info.ModTime().Equal(after.ModTime()) {
+			return fmt.Errorf("%s 파일이 수정 중입니다.", name)
+		}
+		result[name] = Record{n, after.ModTime().UnixNano(), hex.EncodeToString(digest.Sum(nil))}
+		return nil
+	})
+	return result, err
+}
+func internalName(name string) bool {
+	return strings.HasPrefix(strings.ToLower(name), ".chazeum-") || strings.EqualFold(name, "$RECYCLE.BIN") || strings.EqualFold(name, "System Volume Information")
+}
+func atomicWrite(root *os.Root, name string, fn func(*os.File) error) error {
+	if !localName(name) {
+		return errors.New("허용되지 않은 상대 경로입니다.")
+	}
+	if err := root.MkdirAll(filepath.FromSlash(path.Dir(name)), 0700); err != nil {
+		return err
+	}
+	id, err := Unique()
+	if err != nil {
+		return err
+	}
+	tmp := filepath.FromSlash(path.Join(path.Dir(name), ".chazeum-tmp-"+id))
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	result := fn(f)
+	if result == nil {
+		result = f.Sync()
+	}
+	closeErr := f.Close()
+	if result != nil {
+		return result
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return root.Rename(tmp, filepath.FromSlash(name))
+}
+func copyRecord(src *os.Root, from string, dst *os.Root, to string, want Record) error {
+	if !localName(from) || !isHash(want.SHA) {
+		return errors.New("파일 목록을 검증할 수 없습니다.")
+	}
+	f, err := src.Open(filepath.FromSlash(from))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	err = atomicWrite(dst, to, func(out *os.File) error {
+		hash := sha256.New()
+		n, err := io.Copy(io.MultiWriter(out, hash), f)
+		if err != nil {
+			return err
+		}
+		if n != want.Size || hex.EncodeToString(hash.Sum(nil)) != want.SHA {
+			return fmt.Errorf("%s 파일 내용이 바뀌었습니다.", from)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	ts := time.Unix(0, want.Modified)
+	return dst.Chtimes(filepath.FromSlash(to), ts, ts)
+}
+func writeJSON(root *os.Root, name string, value any) error {
+	return atomicWrite(root, name, func(f *os.File) error { return json.NewEncoder(f).Encode(value) })
+}
+func readJSON(root *os.Root, name string, value any) error {
+	if !localName(name) {
+		return errors.New("잘못된 파일 이름입니다.")
+	}
+	f, err := root.Open(filepath.FromSlash(name))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return json.NewDecoder(f).Decode(value)
+}
+func keys(data Inventory) []string {
+	out := make([]string, 0, len(data))
+	for k := range data {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+func same(a, b Record) bool { return a.SHA == b.SHA }
+
+// A completed manifest is the commit point. An interrupted backup leaves the previous snapshots readable.
+func Backup(source, repository string) (string, error) {
+	if Overlaps(source, repository) {
+		return "", errors.New("백업 원본과 보관 위치가 겹칩니다.")
+	}
+	src, err := openDir(source)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+	dst, err := openDir(repository)
+	if err != nil {
+		return "", err
+	}
+	defer dst.Close()
+	ids, err := SnapshotIDs(repository)
+	if err != nil {
+		return "", err
+	}
+	var old Inventory
+	if len(ids) > 0 {
+		if err = readJSON(dst, "snapshots/"+ids[len(ids)-1]+".json", &old); err != nil {
+			return "", err
+		}
+	}
+	current, err := scan(src, old, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) > 0 && len(old) == len(current) {
+		changed := false
+		for k, v := range current {
+			if v != old[k] {
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			return ids[len(ids)-1], nil
+		}
+	}
+	for _, k := range keys(current) {
+		v := current[k]
+		blob := "objects/" + v.SHA[:2] + "/" + v.SHA
+		info, err := dst.Stat(filepath.FromSlash(blob))
+		if err == nil && info.Mode().IsRegular() && info.Size() == v.Size {
+			continue
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err = copyRecord(src, k, dst, blob, v); err != nil {
+			return "", err
+		}
+	}
+	suffix, err := Unique()
+	if err != nil {
+		return "", err
+	}
+	id := time.Now().UTC().Format("20060102T150405.000000000Z") + "-" + suffix
+	return id, writeJSON(dst, "snapshots/"+id+".json", current)
+}
+func SnapshotIDs(repository string) ([]string, error) {
+	root, err := openDir(repository)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	found, err := fs.ReadDir(root.FS(), "snapshots")
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, e := range found {
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".json") {
+			names = append(names, strings.TrimSuffix(e.Name(), ".json"))
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+func Restore(repository, id, target string) (string, error) {
+	if !localName(id) || strings.Contains(id, "/") || Overlaps(repository, target) {
+		return "", errors.New("복원 위치 또는 백업 이름을 확인하세요.")
+	}
+	src, err := openDir(repository)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+	var manifest Inventory
+	if err = readJSON(src, "snapshots/"+id+".json", &manifest); err != nil {
+		return "", err
+	}
+	dst, err := openDir(target)
+	if err != nil {
+		return "", err
+	}
+	defer dst.Close()
+	session, err := Unique()
+	if err != nil {
+		return "", err
+	}
+	tmp := ".chazeum-restore-" + session
+	if err = dst.Mkdir(tmp, 0700); err != nil {
+		return "", err
+	}
+	defer dst.RemoveAll(tmp)
+	restored, err := dst.OpenRoot(tmp)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range keys(manifest) {
+		entry := manifest[name]
+		if !isHash(entry.SHA) || !localName(name) {
+			restored.Close()
+			return "", errors.New("손상된 백업 목록입니다.")
+		}
+		if err = copyRecord(src, "objects/"+entry.SHA[:2]+"/"+entry.SHA, restored, name, entry); err != nil {
+			restored.Close()
+			return "", err
+		}
+	}
+	if err = restored.Close(); err != nil {
+		return "", err
+	}
+	final := "ChaZeum-restore-" + id + "-" + session[:6]
+	if err = dst.Rename(tmp, final); err != nil {
+		return "", err
+	}
+	return filepath.Join(target, final), nil
+}

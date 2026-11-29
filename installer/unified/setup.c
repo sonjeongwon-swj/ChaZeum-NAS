@@ -13,7 +13,7 @@
 #include "payload_hashes.h"
 
 #define PATH_CHARS 32768
-static const WCHAR title[] = L"차즘 NAS 6.0.0.1 통합 설치";
+static const WCHAR title[] = L"차즘 NAS 6.1.0.0 통합 설치";
 
 typedef struct {
     int id;
@@ -156,13 +156,14 @@ static DWORD shell_wait(const WCHAR *verb, const WCHAR *exe, const WCHAR *parame
 static DWORD launch_desktop(const WCHAR *program_files, const Role *role) {
     WCHAR dir[PATH_CHARS], path[PATH_CHARS];
     if (FAILED(StringCchPrintfW(dir, ARRAYSIZE(dir), L"%ls\\ChaZeumNAS6-Preview\\%ls", program_files, role->folder)) ||
-        FAILED(StringCchPrintfW(path, ARRAYSIZE(path), L"%ls\\%ls", dir, role->desktop)))
+        FAILED(StringCchPrintfW(path, ARRAYSIZE(path), L"%ls\\ChaZeumVPN.exe", dir)))
         return ERROR_FILENAME_EXCED_RANGE;
     SHELLEXECUTEINFOW action = {0};
     action.cbSize = sizeof(action);
     action.fMask = SEE_MASK_NOASYNC;
     action.lpVerb = L"open";
     action.lpFile = path;
+    action.lpParameters = L"dashboard";
     action.lpDirectory = dir;
     action.nShow = SW_SHOWNORMAL;
     return ShellExecuteExW(&action) ? ERROR_SUCCESS : GetLastError();
@@ -254,7 +255,7 @@ static DWORD run_setup(HINSTANCE app, int argc, WCHAR **argv, const WCHAR *progr
     if (IsUserAnAdmin()) {
         child = install_selected(program_files, role);
         if (!child && role == &client)
-            MessageBoxW(NULL, L"사용자용을 설치했습니다. 현재 창은 관리자 권한입니다.\n원래 Windows 계정으로 드라이브를 연결하려면 시작 메뉴에서 ‘차즘 NAS 6.0 사용자용’을 여세요.", title, MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(NULL, L"사용자용을 설치했습니다. 현재 창은 관리자 권한입니다.\n원래 Windows 계정으로 드라이브를 연결하려면 시작 메뉴에서 ‘차즘 NAS 사용자용’을 여세요.", title, MB_OK | MB_ICONINFORMATION);
         return child;
     }
     DWORD error = request_install(role, &child);

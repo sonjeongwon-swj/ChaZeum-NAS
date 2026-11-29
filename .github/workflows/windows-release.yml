@@ -1,8 +1,8 @@
-name: Verify ChaZeum NAS 6.0.0.1
+name: Verify ChaZeum NAS 6.1.0.0
 on:
   push:
     branches:
-      - release/6.0.0.1
+      - upgrade/6.1.0.0
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
       - name: Install the build tools
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends git curl ca-certificates tar gzip gcc libc6-dev binutils libllvm19 python3 python3-pypdf gcc-mingw-w64-x86-64
+          apt-get install -y --no-install-recommends git curl ca-certificates tar gzip gcc libc6-dev binutils libllvm19 python3 python3-pypdf gcc-mingw-w64-x86-64 python3-impacket
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -27,15 +27,53 @@ jobs:
           echo 'f022b6aad78e362bcba9b0b94d09ad58c5a70c6ba3b7582905fababf5fe0181a  /tmp/chazeum-go.tar.gz' | sha256sum -c -
           tar -xzf /tmp/chazeum-go.tar.gz -C /opt
           echo /opt/go/bin >> "$GITHUB_PATH"
-      - name: Check the VPN and its encrypted data path
-        working-directory: vpn
+      - name: Run ten fresh six-service integration rounds
         run: |
-          go mod download
-          go mod verify
-          go test -count=1 ./...
-          go test -count=10 -run '^TestLiveEncryptedUDP$' .
-      - name: Build the role installers and unified Windows installer
+          set -eu
+          (cd vpn && go mod download && go mod verify)
+          for round in $(seq 1 10); do
+            echo "Starting integration round $round"
+            (cd vpn && go test -count=1 -v ./...)
+            python3 tests/live_smb.py
+            echo "Round $round PASS" >> linux-results.txt
+          done
+      - name: Rebuild twice and compare all five Windows binaries
         run: |
+          set -eu
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir /tmp/chazeum-independent
+          git archive HEAD | tar -x -C /tmp/chazeum-independent
           python3 -B tools/build_preview.py
-          python3 -B installer/unified/build.py out/private-6 out/Chazeum-NAS_Setup_6.0.0.1.exe
-          sha256sum -c release/6.0.0.1-preview.sha256
+          (cd /tmp/chazeum-independent && GOCACHE=/tmp/chazeum-independent-cache python3 -B tools/build_preview.py)
+          python3 -B tools/check_candidate.py . /tmp/chazeum-independent candidate
+          cp linux-results.txt candidate/
+          cp "vpn/사용 안내.txt" candidate/
+          cp vpn/mac-backup.sh candidate/
+      - name: Store the unsigned CI candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-NAS-6.1.0.0-unsigned-QA
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    needs: reproduce
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ChaZeum-NAS-6.1.0.0-unsigned-QA
+          path: candidate
+      - name: Test server role, dashboard and settings on Windows ten times
+        shell: pwsh
+        run: ./tests/windows-services-61.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-NAS-6.1.0.0-Windows-results
+          path: windows-results.txt
+          if-no-files-found: error

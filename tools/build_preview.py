@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([go,'mod','download'],cwd=vpn,check=True)
     mod=json.loads(subprocess.check_output([go,'env','-json','GOMODCACHE','GOROOT'],cwd=vpn))
     notice.append(b'Go standard library\n'+(Path(mod['GOROOT'])/'LICENSE').read_bytes())
-    for name in ['golang.org/x/sys','golang.org/x/net','golang.org/x/crypto','golang.zx2c4.com/wireguard','golang.zx2c4.com/wireguard/windows','golang.zx2c4.com/wintun']:
+    for name in ['go.etcd.io/bbolt','golang.org/x/sys','golang.org/x/net','golang.org/x/crypto','golang.zx2c4.com/wireguard','golang.zx2c4.com/wireguard/windows','golang.zx2c4.com/wintun']:
         md=json.loads(subprocess.check_output([go,'list','-m','-json',name],cwd=vpn));folder=Path(md['Dir'])
         legal=next((folder/n for n in ['LICENSE','COPYING','COPYING.LIB','LICENSE.txt'] if (folder/n).exists()),None)
         if legal:notice.extend([f"{name} {md['Version']}\n".encode()+legal.read_bytes()])
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as temp:
         res=t/role;res.mkdir();build.resource(res,role=='Server')
         syso=vpn/'version_windows_amd64.syso';go_resource_object(res/'resource.obj',syso)
         try:
-            out=(args.output/f'Chazeum-NAS_{r}_6.0.0.1.exe').resolve()
+            out=(args.output/f'Chazeum-NAS_{r}_6.1.0.0.exe').resolve()
             subprocess.run([go,'build','-trimpath','-buildvcs=false','-ldflags',f'-s -w -H=windowsgui -X main.role={role}','-o',out,'.'],cwd=vpn,env={**os.environ,'CGO_ENABLED':'0','GOOS':'windows','GOARCH':'amd64'},check=True)
             b=out.read_bytes()
             assert pe_resources(b)==pe_resources(desktop.read_bytes()),'Windows installer resource mismatch'

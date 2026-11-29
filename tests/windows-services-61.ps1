@@ -1,0 +1,103 @@
+# Use fresh, private fixture directories on a disposable Windows CI runner.
+$ErrorActionPreference='Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'This fixture requires a hosted Windows test VM.'}
+Add-Type -Path "$PSScriptRoot/windows-ui.cs"
+$fixture=Join-Path $env:RUNNER_TEMP ('ChaZeum61-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fixture | Out-Null
+$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.1.0.0.exe'
+$app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
+$service='ChaZeumNAS6Server'
+$admin=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+$hostClass='ChaZeumNAS61DashboardServer'
+if (Get-Service $service,'ChaZeumNAS6Client' -ErrorAction SilentlyContinue) {throw 'Unexpected installed role'}
+if (Get-SmbShare -Name 'CZ-Files','CZ-Backup-In','CZ-Photo-In','CZ-Photo-Albums','CZ-Sync' -ErrorAction SilentlyContinue) {throw 'Share fixture names already in use'}
+function Wait-For([scriptblock]$check,[string]$label) {
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do {$value=& $check;if($value){return $value};Start-Sleep -Milliseconds 220}while($timer.Elapsed.TotalSeconds -lt 45)
+    throw "Timed out waiting for $label"
+}
+function Library([string[]]$arguments,[object]$request=$null){
+    $start=[Diagnostics.ProcessStartInfo]::new()
+    $start.FileName=$app;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$true;$start.RedirectStandardInput=$true;$start.RedirectStandardError=$true
+    $start.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
+    $start.StandardOutputEncoding=[Text.Encoding]::UTF8;$start.StandardErrorEncoding=[Text.Encoding]::UTF8
+    $start.ArgumentList.Add('library')
+    foreach($a in $arguments){$start.ArgumentList.Add($a)}
+    $process=[Diagnostics.Process]::Start($start)
+    if($null -ne $request){$process.StandardInput.Write(($request | ConvertTo-Json -Depth 5 -Compress))}
+    $process.StandardInput.Close()
+    $read=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
+    if(-not $process.WaitForExit(45000)){throw "Timed out running library $arguments"}
+    if($process.ExitCode -ne 0){throw $err.GetAwaiter().GetResult()}
+    $text=$read.GetAwaiter().GetResult();$process.Dispose()
+    if($text.Trim()){return ($text | ConvertFrom-Json -Depth 9)}
+}
+function Set-Feature($kind,$feature){
+    $saved=Library @('get')
+    Library @('set',$kind) @{revision=$saved.revision;feature=$feature}
+}
+function Window {return [CzWindow]::FindWindow($hostClass,$null)}
+function Install-Server {
+    $process=Start-Process -FilePath $unified -ArgumentList '/install-server' -PassThru
+    if(-not $process.WaitForExit(60000) -or $process.ExitCode -ne 0){throw 'The role-selection installer did not finish'}
+    $handle=Wait-For { $win=Window;if($win -ne [IntPtr]::Zero){$win} } 'native server dashboard'
+    $null=Wait-For {(Get-Service $service).Status -eq 'Running'} 'server service Running'
+    if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Client service was installed'}
+    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.1.0.0'){throw 'Wrong installer version'}
+    return $handle
+}
+function Close-Window($handle){
+    [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($handle,[ref]$owner)
+    $p=Get-Process -Id $owner
+    if(-not $p.CloseMainWindow() -or -not $p.WaitForExit(10000)){throw 'Dashboard close failed'}
+}
+$win=Install-Server
+$initial=Library @('get')
+foreach($f in $initial.features.PSObject.Properties){if($f.Value.enabled -or $f.Value.folder){throw 'Installer selected a data path'}}
+$vault=Join-Path (Split-Path $app) 'vault/config.dpapi'
+$identity=(Get-FileHash -LiteralPath $vault).Hash
+$summary=@()
+for($round=1;$round -le 10;$round++) {
+    $roundPath=Join-Path $fixture ("round-$round")
+    foreach($part in 'files','receive','versions','restored','photos','sync','paired'){
+        New-Item -ItemType Directory -Path (Join-Path $roundPath $part) -Force | Out-Null
+    }
+    # Select a real page, edit a real folder/account and save using its native dashboard controls.
+    [CzWindow]::Click($win,100)
+    $null=Wait-For {[CzWindow]::Read($win,4) -eq '파일 서버'} 'file page'
+    [CzWindow]::Set($win,8,(Join-Path $roundPath 'files'));[CzWindow]::Set($win,14,$admin)
+    $check=[CzWindow]::Item($win,6)
+    $null=[CzWindow]::Send($check,0xf1,[IntPtr]1,[IntPtr]::Zero)
+    [CzWindow]::Click($win,16)
+    $null=Wait-For { $s=Get-SmbShare -Name 'CZ-Files' -ErrorAction SilentlyContinue;if($s -and $s.Path -eq (Join-Path $roundPath 'files')){$s} } 'new SMB share'
+    $null=Wait-For {([CzWindow]::Read($win,21)).Contains('저장') -or ([CzWindow]::Read($win,21)).Contains('CZ-Files')} 'dashboard save'
+    $sharePath="\\$env:COMPUTERNAME\CZ-Files"
+    $marker=[guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $sharePath 'check.txt'),$marker)
+    if([IO.File]::ReadAllText((Join-Path $roundPath 'files/check.txt')) -ne $marker){throw 'SMB round trip failed'}
+    foreach($spec in @(
+        @{kind='backup';dir='versions';peer='receive'},@{kind='photos';dir='photos';peer=''},@{kind='sync';dir='sync';peer='paired'})){
+        $peer=if($spec.peer){Join-Path $roundPath $spec.peer}else{''}
+        Set-Feature $spec.kind @{enabled=$true;folder=(Join-Path $roundPath $spec.dir);peer=$peer;account=$admin}
+    }
+    $received=Join-Path $roundPath 'receive/file.txt'
+    [IO.File]::WriteAllText($received,'one');$null=Library @('run','backup')
+    $older=@(Library @('snapshots'))[-1]
+    [IO.File]::WriteAllText($received,'version two');$null=Library @('run','backup')
+    $destination=Library @('restore',$older,(Join-Path $roundPath 'restored'))
+    if([IO.File]::ReadAllText((Join-Path $destination 'file.txt')) -ne 'one'){throw 'Version restore failed'}
+    $photo=Join-Path $roundPath 'photos/Incoming/example.jpg';[IO.File]::WriteAllText($photo,$marker);[IO.File]::SetLastWriteTimeUtc($photo,[DateTime]::UtcNow.AddMinutes(-3));$null=Library @('run','photos')
+    if(@(Get-ChildItem -File -Recurse (Join-Path $roundPath 'photos/Albums')).Count -ne 1){throw 'Photo import'}
+    [IO.File]::WriteAllText((Join-Path $roundPath 'paired/sync.txt'),$marker);$null=Library @('run','sync')
+    if([IO.File]::ReadAllText((Join-Path $roundPath 'sync/sync.txt')) -ne $marker){throw 'Synchronization'}
+    Close-Window $win
+    $win=Install-Server
+    $current=Library @('get')
+    if($current.features.files.folder -ne (Join-Path $roundPath 'files') -or (Get-FileHash $vault).Hash -ne $identity){throw 'Reinstall changed settings'}
+    if([IO.File]::ReadAllText((Join-Path $roundPath 'files/check.txt')) -ne $marker){throw 'Reinstall touched data'}
+    $summary+="Round $round PASS - real dashboard, server-only reinstall, service Running, SMB read/write, backup restore, photo and sync"
+    Write-Host $summary[-1]
+}
+Close-Window $win
+$summary | Set-Content -LiteralPath 'windows-results.txt' -Encoding utf8
