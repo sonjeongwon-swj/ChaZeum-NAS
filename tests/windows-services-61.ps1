@@ -2,6 +2,7 @@
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'This fixture requires a hosted Windows test VM.'}
 Add-Type -Path "$PSScriptRoot/windows-ui.cs"
+Add-Type -Path "$PSScriptRoot/windows-dialogs.cs"
 $fixture=Join-Path $env:RUNNER_TEMP ('ChaZeum61-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.1.0.0.exe'
@@ -14,6 +15,7 @@ if (Get-SmbShare -Name 'CZ-Files','CZ-Backup-In','CZ-Photo-In','CZ-Photo-Albums'
 function Wait-For([scriptblock]$check,[string]$label) {
     $timer=[Diagnostics.Stopwatch]::StartNew()
     do {$value=& $check;if($value){return $value};Start-Sleep -Milliseconds 220}while($timer.Elapsed.TotalSeconds -lt 45)
+    Show-TestState
     throw "Timed out waiting for $label"
 }
 function Library([string[]]$arguments,[object]$request=$null){
@@ -37,10 +39,18 @@ function Set-Feature($kind,$feature){
     $saved=Library @('get')
     Library @('set',$kind) @{revision=$saved.revision;feature=$feature}
 }
-function Window {return [CzWindow]::FindWindow($hostClass,$null)}
+function Window {return [CzWindow]::FindWindow($hostClass,'차즘 NAS 6.1 · 서버용')}
+function Show-TestState {
+    [ChaZeumTestDialogs]::VisibleText() | ForEach-Object {Write-Host $_}
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.Name -match 'chazeum|consent|smartscreen'} | Select-Object Name,Id,MainWindowTitle | Format-Table | Out-Host
+    Get-Service 'ChaZeumNAS6*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table | Out-Host
+    $root=Split-Path $app
+    if(Test-Path -LiteralPath $root){Get-ChildItem -LiteralPath $root | Select-Object Name,Length | Format-Table | Out-Host}
+    Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational';StartTime=(Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object {$_.Message -match 'ChaZeum'} | Select-Object -First 3 -ExpandProperty Message | Out-Host
+}
 function Install-Server {
     $process=Start-Process -FilePath $unified -ArgumentList '/install-server' -PassThru
-    if(-not $process.WaitForExit(60000) -or $process.ExitCode -ne 0){throw 'The role-selection installer did not finish'}
+    if(-not $process.WaitForExit(60000) -or $process.ExitCode -ne 0){Show-TestState;throw 'The role-selection installer did not finish'}
     $handle=Wait-For { $win=Window;if($win -ne [IntPtr]::Zero){$win} } 'native server dashboard'
     $null=Wait-For {(Get-Service $service).Status -eq 'Running'} 'server service Running'
     if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Client service was installed'}
