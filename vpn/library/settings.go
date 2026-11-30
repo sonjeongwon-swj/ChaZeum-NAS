@@ -27,11 +27,12 @@ type Feature struct {
 	Account     string   `json:"account,omitempty"`
 	Address     string   `json:"address,omitempty"`
 	MoreFolders []string `json:"moreFolders,omitempty"`
+	AlertURL    string   `json:"alertURL,omitempty"`
 }
 
 func (f Feature) Equal(g Feature) bool {
 	return f.Enabled == g.Enabled && f.Configured == g.Configured && f.Folder == g.Folder &&
-		f.Peer == g.Peer && f.Address == g.Address && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
+		f.AlertURL == g.AlertURL && f.Peer == g.Peer && f.Address == g.Address && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
 }
 
 func (f Feature) Locations() []string {
@@ -125,6 +126,12 @@ func ValidateFeature(name string, f Feature, cfg Configuration, vault string) (F
 	}
 	if !valid {
 		return f, errors.New("알 수 없는 서비스입니다.")
+	}
+	if name != "health" {
+		f.AlertURL = ""
+	}
+	if !ValidAlertURL(f.AlertURL) {
+		return f, errors.New("원격 알림을 받을 HTTPS 주소를 입력하세요.")
 	}
 	if !f.Enabled {
 		return f, nil

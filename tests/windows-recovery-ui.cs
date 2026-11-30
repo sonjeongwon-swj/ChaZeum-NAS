@@ -18,6 +18,8 @@ public static class CzRecoveryUI {
     [DllImport("user32.dll", EntryPoint="SendMessageW")] private static extern IntPtr Send(IntPtr h,int msg,IntPtr a,IntPtr b);
     [DllImport("user32.dll", EntryPoint="PostMessageW")] private static extern bool Post(IntPtr h,int msg,IntPtr a,IntPtr b);
 
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern IntPtr FindWindow(string cls,string title);
+    public static IntPtr ByTitle(string title) {return FindWindow(null,title);}
     public static string Text(IntPtr h) {
         var value=new StringBuilder(8192);
         TextOut(h,13,(IntPtr)value.Capacity,value);

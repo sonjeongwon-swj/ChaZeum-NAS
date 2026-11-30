@@ -213,7 +213,7 @@ func jobContext(ctx context.Context, st library.Store, kind string) (string, err
 			if e = st.Report(kind, message, alarm == ""); e != nil {
 				return "", e
 			}
-			return message, notifyAlarm(st, kind, alarm)
+			return message, notifyAlarm(ctx, st, cfg.Features["health"], kind, alarm)
 		}
 	case "verify":
 		message, e = st.VerifySample(ctx, f.Folder, f.Peer)
@@ -222,7 +222,7 @@ func jobContext(ctx context.Context, st library.Store, kind string) (string, err
 			if e != nil {
 				alarm = e.Error()
 			}
-			e = errors.Join(e, notifyAlarm(st, kind, alarm))
+			e = errors.Join(e, notifyAlarm(ctx, st, cfg.Features["health"], kind, alarm))
 			if scheduleErr := st.Report("verify-schedule", verificationScope(f), e == nil); scheduleErr != nil {
 				e = errors.Join(e, scheduleErr)
 			}

@@ -146,5 +146,13 @@ func recoveryPanel(root, mode string) error {
 	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-STA", "-Command", recoveryForm)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Env = append(os.Environ(), "CZ_RECOVERY_APP="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_RECOVERY_PAGE="+mode)
-	return cmd.Run()
+	var detail bytes.Buffer
+	cmd.Stderr = &detail
+	if err = cmd.Run(); err != nil {
+		if message := strings.TrimSpace(detail.String()); message != "" {
+			return errors.New(message)
+		}
+		return err
+	}
+	return nil
 }

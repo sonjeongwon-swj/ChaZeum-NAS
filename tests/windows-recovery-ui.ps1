@@ -1,12 +1,13 @@
 Add-Type -Path "$PSScriptRoot/windows-ui.cs"
 Add-Type -Path "$PSScriptRoot/windows-recovery-ui.cs"
+Add-Type -Path "$PSScriptRoot/windows-dialogs.cs"
 . "$PSScriptRoot/capture-window.ps1"
 function Open-RecoveryWindow([int]$page,[string]$title){
     [CzWindow]::Click($script:dashboard,$page)
     $null=Await-State {[CzWindow]::Read($script:dashboard,4) -eq $title} "server navigation $title" 15
     [CzWindow]::Click($script:dashboard,18)
     $w=Await-State {
-        $handle=[CzWindow]::FindWindow($null,('차즘 NAS · '+$title))
+        $handle=[CzRecoveryUI]::ByTitle(('차즘 NAS · '+$title))
         if([CzWindow]::IsWindowVisible($handle)){return $handle}
     } "recovery form $title" 25
     $null=Await-State { $c=@([CzRecoveryUI]::Controls($w,'COMBOBOX'));$c.Count -ge 2 -and [CzWindow]::IsWindowEnabled($c[0]) } 'recovery controls ready' 30

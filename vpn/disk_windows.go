@@ -110,7 +110,23 @@ func ensureAlarmSource() error {
 	}
 	return eventlog.InstallAsEventCreate(alarmSource, eventlog.Info|eventlog.Warning|eventlog.Error)
 }
-func notifyAlarm(st library.Store, kind, alarm string) error {
+func notifyAlarm(ctx context.Context, st library.Store, health library.Feature, kind, alarm string) error {
+	local := recordLocalAlarm(st, kind, alarm)
+	if !health.Enabled || health.AlertURL == "" {
+		return local
+	}
+	err := st.SendAlarm(ctx, health.AlertURL, kind, alarm != "", nil)
+	result := ""
+	if err != nil {
+		result = err.Error()
+	}
+	previous, readErr := st.Last(kind + "-delivery")
+	if readErr == nil && previous.Message != result {
+		_ = st.Report(kind+"-delivery", result, err == nil)
+	}
+	return errors.Join(local, err)
+}
+func recordLocalAlarm(st library.Store, kind, alarm string) error {
 	key := kind + "-alarm"
 	previous, e := st.Last(key)
 	if e != nil {

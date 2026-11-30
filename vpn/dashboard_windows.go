@@ -234,7 +234,7 @@ func (d *dashWindow) layout() {
 			d.place(peerBrowse, x+w-92, y, 92, 33)
 			y += 46
 		}
-		if server() && p.ID != "vpn" && p.ID != "verify" && p.ID != "health" {
+		if server() && p.ID != "vpn" && p.ID != "verify" {
 			d.place(extraLabel, x, y, w, 23)
 			y += 25
 			if p.ID == "media" {
@@ -346,6 +346,10 @@ func (d *dashWindow) reload() error {
 	setText(d.controls[peerID], f.Peer)
 	setText(d.controls[accountID], f.Account)
 	setText(d.controls[extraLabel], "공유에 접속할 Windows 사용자 계정")
+	if p.ID == "health" {
+		setText(d.controls[extraLabel], "원격 경고·정상 복귀를 받을 HTTPS 웹후크 (선택)")
+		setText(d.controls[accountID], f.AlertURL)
+	}
 	if server() && p.ID == "files" {
 		setText(d.controls[folderLabel], "1. 공유할 폴더 또는 드라이브")
 		setText(d.controls[extraLabel], "2. 공유를 사용할 Windows 계정")
@@ -412,6 +416,14 @@ func (d *dashWindow) status() {
 			if d.cfg.Features[k].Enabled {
 				if a, e := d.store.Last(k + "-alarm"); e == nil && a.Message != "" {
 					alerts = append(alerts, a.Message)
+				}
+			}
+		}
+		if d.cfg.Features["health"].Enabled && d.cfg.Features["health"].AlertURL != "" {
+			for _, kind := range []string{"health", "verify"} {
+				if v, err := d.store.Last(kind + "-delivery"); err == nil && !v.OK && v.Message != "" {
+					alerts = append(alerts, v.Message)
+					break
 				}
 			}
 		}
@@ -526,6 +538,7 @@ func (d *dashWindow) click(id int) {
 		next := library.Feature{Enabled: check == 1, Folder: strings.TrimSpace(winText(d.controls[folderID])), Peer: strings.TrimSpace(winText(d.controls[peerID])), Account: strings.TrimSpace(winText(d.controls[accountID])), Address: winText(d.controls[addressID])}
 		if p.ID == "health" {
 			next.Folder = ""
+			next.AlertURL = strings.TrimSpace(winText(d.controls[accountID]))
 			v := strings.FieldsFunc(winText(d.controls[healthPathsID]), func(r rune) bool { return r == '\r' || r == '\n' })
 			if len(v) > 0 {
 				next.Folder = v[0]
