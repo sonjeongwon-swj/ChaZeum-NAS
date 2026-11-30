@@ -1,0 +1,67 @@
+name: Recheck release 6.4.0.2 before publisher signing
+on:
+  push:
+    branches: ['qa/6.4.0.2-before-signing-20261201']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    name: One clean Windows server install, reinstall and recovery
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CZ_TEST_ROUND: '9'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 428b2de9d4c1fc593de396b5407aa0437ed1d213
+          persist-credentials: false
+      - name: Download the reviewed release candidate from its original build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ChaZeum-NAS-6.4.0.2-unsigned-QA
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 46451835772
+      - name: Verify the exact Drive digest and all five build binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item -LiteralPath 'candidate/Chazeum-NAS_Setup_6.4.0.2.exe'
+          $sha = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -ne '793b65ba7bb875de50f02aecacfa785afe00c608beb74ac306fc990678873a50' -or $exe.Length -ne 23156224) { throw 'Delivery mismatch' }
+          $lines = @(Get-Content -LiteralPath 'candidate/SHA256SUMS-unsigned.txt')
+          if ($lines.Count -ne 5) { throw 'Expected five binaries' }
+          foreach ($line in $lines) {
+            if ($line -notmatch '^([0-9a-f]{64})  (Chazeum-NAS_[A-Za-z0-9._]+\.exe)$') { throw 'Unexpected manifest record' }
+            $expected = $Matches[1]
+            $name = $Matches[2]
+            $actual = (Get-FileHash -LiteralPath (Join-Path 'candidate' $name)).Hash
+            if ($actual -ne $expected) { throw "Binary differs: $name" }
+          }
+          [ordered]@{sha256=$sha; bytes=$exe.Length; signature=(Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status.ToString(); source=(git rev-parse HEAD)} | ConvertTo-Json | Set-Content -LiteralPath 'release-input.json'
+          Get-Content -LiteralPath 'release-input.json'
+      - name: Install server only, use the running service, restore a file and preserve settings on reinstall
+        shell: pwsh
+        run: |
+          . ./tests/windows-hostname-fixture.ps1
+          Invoke-WithLongDnsName { ./tests/windows-services-62.ps1 }
+      - name: Replace a failed virtual disk, rebuild and restore an older snapshot
+        shell: pwsh
+        run: ./tests/windows-recovery.ps1
+      - name: Save the independent check evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-6.4.0.2-before-signing
+          path: |
+            release-input.json
+            windows-results.txt
+            hostname-results.txt
+            recovery-results.json
+            drive-results.json
+            easy-storage-results.json
+            management-results.json
+            layout-results.json
+          if-no-files-found: error
+          retention-days: 30
