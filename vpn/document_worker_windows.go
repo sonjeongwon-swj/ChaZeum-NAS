@@ -32,6 +32,12 @@ func readDocument(ctx context.Context, source io.ReaderAt, size int64, ext strin
 	if e = ctx.Err(); e != nil {
 		return "", e
 	}
+	return parseDocumentData(ctx, data, ext)
+}
+func parseDocumentData(ctx context.Context, data []byte, ext string) (string, error) {
+	if ext != ".pdf" && ext != ".hwp" {
+		return library.DocumentText(ctx, bytes.NewReader(data), int64(len(data)), ext)
+	}
 	self, e := os.Executable()
 	if e != nil {
 		return "", e

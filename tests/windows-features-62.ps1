@@ -48,6 +48,25 @@ $pdf=[CzFixtureReader]::Find($readerName,$readerPass,'fulltextproof')|ConvertFro
 if (@($pdf.files).Count -ne 1 -or $pdf.files[0] -ne 'm.pdf'){throw ("PDF body search failed on Windows. " + ($pdf | ConvertTo-Json -Compress))}
 $korean=[CzFixtureReader]::Find($readerName,$readerPass,'문서찾기')|ConvertFrom-Json
 if (@($korean.files).Count -ne 3 -or 'archive.hwp' -notin $korean.files -or 'agenda.hwpx' -notin $korean.files -or 'meeting.docx' -notin $korean.files){throw ("HWP, HWPX or DOCX body search failed on Windows. " + ($korean | ConvertTo-Json -Compress))}
+$idxFile=Join-Path (Split-Path $app) 'vault/document-index.dpapi'
+$null=Wait-For { (Test-Path -LiteralPath $idxFile) -and (Get-Item -LiteralPath $idxFile).Length -gt 128 } 'encrypted server-side content index'
+# Preserve length and modification time to catch a stale timestamp-only index.
+$allowedPath=Join-Path $documents 'allowed.txt'
+$stamp=[IO.File]::GetLastWriteTimeUtc($allowedPath)
+$changed=('z' * $keyword.Length)
+[IO.File]::WriteAllText($allowedPath,$changed);[IO.File]::SetLastWriteTimeUtc($allowedPath,$stamp)
+$changedReply=[CzFixtureReader]::Find($readerName,$readerPass,$changed)|ConvertFrom-Json
+if('allowed.txt' -notin $changedReply.files){throw 'Same-size file edit was missing from the content index'}
+[IO.File]::WriteAllText($allowedPath,$keyword)
+$pdfPath=Join-Path $documents 'm.pdf'
+$originalAcl=Get-Acl -LiteralPath $pdfPath
+$deniedAcl=Get-Acl -LiteralPath $pdfPath
+$deniedAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($fixtureUser.SID,'ReadData','Deny'))
+Set-Acl -LiteralPath $pdfPath -AclObject $deniedAcl
+try{
+    $noAccess=[CzFixtureReader]::Find($readerName,$readerPass,'fulltextproof')|ConvertFrom-Json
+    if('m.pdf' -in $noAccess.files){throw 'A cached PDF remained visible after permission was revoked'}
+}finally{Set-Acl -LiteralPath $pdfPath -AclObject $originalAcl}
 $normal=Library @('find',("\\$env:COMPUTERNAME\CZ-Search"),$keyword)
 if ('allowed.txt' -notin $normal.files){throw 'Search via normal NAS client operation failed'}
 if ((Get-SmbShareAccess -Name CZ-Search | Where-Object AccountName -Like ("*\"+$readerName)).AccessRight -ne 'Read'){throw 'The document share must be read-only'}

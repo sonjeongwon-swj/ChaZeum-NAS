@@ -129,7 +129,7 @@ func pipeRead(ctx context.Context, h windows.Handle, limit uint32, value any) er
 	return json.Unmarshal(p, value)
 }
 
-func searchAsCaller(ctx context.Context, h windows.Handle, folder, query string, allowed *windows.SID) (library.SearchResults, error) {
+func searchAsCaller(ctx context.Context, h windows.Handle, folder, query string, allowed *windows.SID, index *library.TextIndex) (library.SearchResults, error) {
 	var result library.SearchResults
 	runtime.LockOSThread()
 	// In the exceptional case that reverting fails, terminate this locked worker
@@ -168,9 +168,9 @@ func searchAsCaller(ctx context.Context, h windows.Handle, folder, query string,
 			return result, os.ErrPermission
 		}
 	}
-	return library.SearchWithReader(ctx, folder, query, readDocument)
+	return library.SearchWithReader(ctx, folder, query, indexedReader(index))
 }
-func serveSearchRequest(ctx context.Context, h windows.Handle, st library.Store, feature library.Feature, sid *windows.SID) {
+func serveSearchRequest(ctx context.Context, h windows.Handle, st library.Store, feature library.Feature, sid *windows.SID, index *library.TextIndex) {
 	session, cancel := context.WithTimeout(ctx, 65*time.Second)
 	defer cancel()
 	var query string
@@ -189,7 +189,7 @@ func serveSearchRequest(ctx context.Context, h windows.Handle, st library.Store,
 	defer stopScan()
 	go func() {
 		var err error
-		response.SearchResults, err = searchAsCaller(scan, h, feature.Folder, query, sid)
+		response.SearchResults, err = searchAsCaller(scan, h, feature.Folder, query, sid, index)
 		done <- err
 	}()
 	if err := <-done; err != nil {
@@ -198,6 +198,9 @@ func serveSearchRequest(ctx context.Context, h windows.Handle, st library.Store,
 	cfg, e = st.Load()
 	if e != nil || !cfg.Features["search"].Equal(feature) {
 		return
+	}
+	if err := saveDocumentIndex(st.Directory, index); err != nil {
+		_ = st.Report("search-index", "문서 색인 저장을 확인하세요: "+err.Error(), false)
 	}
 	if pipeSend(session, h, response) == nil {
 		var ack [1]byte
@@ -220,13 +223,14 @@ func serveDocuments(ctx context.Context, st library.Store, f library.Feature) er
 		return e
 	}
 	defer windows.CloseHandle(h)
+	index := loadDocumentIndex(st.Directory, "v1\n"+library.PathKey(f.Folder)+"\n"+sid.String())
 	_ = st.Report("search", "연결 대기 · CZ-Search", true)
 	for ctx.Err() == nil {
 		_, e = pipeOperation(ctx, h, func(ov *windows.Overlapped) error { return windows.ConnectNamedPipe(h, ov) })
 		if e != nil {
 			return e
 		}
-		serveSearchRequest(ctx, h, st, f, sid)
+		serveSearchRequest(ctx, h, st, f, sid, index)
 		_ = windows.DisconnectNamedPipe(h)
 	}
 	return ctx.Err()
