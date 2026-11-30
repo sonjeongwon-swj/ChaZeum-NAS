@@ -25,16 +25,26 @@ var recoveryStorage string
 //go:embed recovery-form.ps1
 var recoveryForm string
 
+//go:embed drive-storage.ps1
+var driveStorage string
+
+//go:embed drive-form.ps1
+var driveForm string
+
 type recoveryRequest struct {
-	Action      string `json:"action"`
-	Hours       *int   `json:"hours,omitempty"`
-	Pool        string `json:"pool"`
-	Failed      string `json:"failed"`
-	Spare       string `json:"spare"`
-	Volume      string `json:"volume"`
-	Snapshot    string `json:"snapshot"`
-	Source      string `json:"source"`
-	Destination string `json:"destination"`
+	Disks       []string `json:"disks,omitempty"`
+	Layout      string   `json:"layout,omitempty"`
+	Gib         uint64   `json:"gib,omitempty"`
+	RequestID   string   `json:"requestId,omitempty"`
+	Action      string   `json:"action"`
+	Hours       *int     `json:"hours,omitempty"`
+	Pool        string   `json:"pool"`
+	Failed      string   `json:"failed"`
+	Spare       string   `json:"spare"`
+	Volume      string   `json:"volume"`
+	Snapshot    string   `json:"snapshot"`
+	Source      string   `json:"source"`
+	Destination string   `json:"destination"`
 }
 
 func storageProvider(parent context.Context, vault string, r recoveryRequest) ([]byte, error) {
@@ -48,7 +58,11 @@ func storageProvider(parent context.Context, vault string, r recoveryRequest) ([
 	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", recoveryStorage)
+	program := recoveryStorage
+	if r.Action == "drive-list" || r.Action == "drive-prepare" {
+		program = driveStorage + "\n" + program
+	}
+	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", program)
 	cmd.Stdin = bytes.NewReader(raw)
 	cmd.Env = append(os.Environ(), "CZ_RECOVERY_VAULT="+vault)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
@@ -88,7 +102,7 @@ func recoveryCLI(root string) error {
 		return err
 	}
 	switch req.Action {
-	case "raid-start", "raid-finish", "snapshot-create", "snapshot-policy":
+	case "drive-prepare", "raid-start", "raid-finish", "snapshot-create", "snapshot-policy":
 		name := "raid"
 		if req.Action == "snapshot-create" || req.Action == "snapshot-policy" {
 			name = "vss"
@@ -100,7 +114,7 @@ func recoveryCLI(root string) error {
 		defer windows.CloseHandle(h)
 	case "snapshot-restore":
 		req.Action = "snapshot-source"
-	case "raid-list", "volumes", "snapshots":
+	case "drive-list", "raid-list", "volumes", "snapshots":
 	default:
 		return errors.New("지원하지 않는 저장소 작업입니다.")
 	}
@@ -143,7 +157,11 @@ func recoveryPanel(root, mode string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-STA", "-Command", recoveryForm)
+	form := recoveryForm
+	if mode == "drive-panel" {
+		form = driveForm
+	}
+	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-STA", "-Command", form)
 	// No console is needed. SW_HIDE also hides the first top-level WinForms window.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Env = append(os.Environ(), "CZ_RECOVERY_APP="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_RECOVERY_PAGE="+mode)

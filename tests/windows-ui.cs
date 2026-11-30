@@ -54,6 +54,17 @@ public static class CzWindow {
  public static IntPtr Item(IntPtr w,int id){var b=GetDlgItem(w,id);if(b==IntPtr.Zero)throw new Exception("Missing control "+id);return b;}
  public static void Click(IntPtr w,int id){if(!Post(Item(w,id),0xf5,IntPtr.Zero,IntPtr.Zero))throw new Exception("Click failed "+id);}
  public static void Set(IntPtr w,int id,string input){if(PutText(Item(w,id),12,IntPtr.Zero,input)==IntPtr.Zero)throw new Exception("Input failed "+id);}
+ public static string[] ListRows(IntPtr w,int id){
+   var box=Item(w,id);int n=(int)Send(box,0x18b,IntPtr.Zero,IntPtr.Zero);
+   var rows=new System.Collections.Generic.List<string>();
+   for(int i=0;i<n;i++){
+     int length=(int)Send(box,0x18a,(IntPtr)i,IntPtr.Zero);
+     if(length<0 || length>32767)continue;
+     var buf=new StringBuilder(length+1);
+     if(ReadText(box,0x189,(IntPtr)i,buf).ToInt64()>=0) rows.Add(buf.ToString());
+   }
+   return rows.ToArray();
+ }
  public static string Read(IntPtr w,int id){var b=new StringBuilder(16000);ReadText(Item(w,id),13,(IntPtr)b.Capacity,b);return b.ToString();}
  public static void Index(IntPtr w,int id,int i){if(Send(Item(w,id),0x14e,(IntPtr)i,IntPtr.Zero).ToInt64()!=i)throw new Exception("Option missing");}
 }

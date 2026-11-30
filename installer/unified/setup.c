@@ -13,7 +13,7 @@
 #include "payload_hashes.h"
 
 #define PATH_CHARS 32768
-static const WCHAR title[] = L"차즘 NAS 6.3.0.0 통합 설치";
+static const WCHAR title[] = L"차즘 NAS 6.4.0.0 통합 설치";
 
 typedef struct {
     int id;

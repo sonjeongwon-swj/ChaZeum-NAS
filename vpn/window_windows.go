@@ -105,8 +105,19 @@ func move(h uintptr, x, y, w, height int) {
 	gui.NewProc("MoveWindow").Call(h, uintptr(x), uintptr(y), uintptr(w), uintptr(height), 1)
 }
 func chooseFolder(owner uintptr, title string) string {
+	return chooseFolderAt(owner, title, "")
+}
+func chooseFolderAt(owner uintptr, title, start string) string {
 	var display, path [32768]uint16
-	info := browseInfo{Owner: owner, Display: &display[0], Title: wide(title), Flags: 0x51}
+	var parent uintptr
+	if start != "" {
+		hr, _, _ := shell.NewProc("SHParseDisplayName").Call(uintptr(unsafe.Pointer(wide(start))), 0, uintptr(unsafe.Pointer(&parent)), 0, 0)
+		if int32(hr) < 0 || parent == 0 {
+			return ""
+		}
+		defer ole.NewProc("CoTaskMemFree").Call(parent)
+	}
+	info := browseInfo{Owner: owner, Root: parent, Display: &display[0], Title: wide(title), Flags: 0x51}
 	pidl, _, _ := shell.NewProc("SHBrowseForFolderW").Call(uintptr(unsafe.Pointer(&info)))
 	if pidl == 0 {
 		return ""
@@ -167,7 +178,7 @@ func dashboard(root string) error {
 	}
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := gui.NewProc("LoadCursorW").Call(0, 32512)
-	name := wide("ChaZeumNAS63Dashboard" + role)
+	name := wide("ChaZeumNAS64Dashboard" + role)
 	icon, _, _ := gui.NewProc("LoadIconW").Call(inst, 101)
 	background := createBrush(paper)
 	cl := windowClass{Proc: dispatch, Instance: inst, Icon: icon, SmallIcon: icon, Cursor: cursor, Class: name, Background: background}
@@ -176,9 +187,9 @@ func dashboard(root string) error {
 		return e
 	}
 	defer gui.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), inst)
-	title := "차즘 NAS 6.3 · 사용자용"
+	title := "차즘 NAS 6.4 · 사용자용"
 	if server() {
-		title = "차즘 NAS 6.3 · 서버용"
+		title = "차즘 NAS 6.4 · 서버용"
 	}
 	d := newDash(root, st)
 	d.instance = inst

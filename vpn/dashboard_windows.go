@@ -30,6 +30,7 @@ var serverPages = []featurePage{
 	{"search", "문서 검색 서버", "선택한 폴더의 한글·Word·PDF·텍스트 문서를 이름이나 본문으로 찾습니다.", "문서를 검색할 폴더", ""},
 	{"raid", "RAID 재구축", "미러·패리티 풀의 고장 디스크를 교체하고 Windows 재구축 상태를 확인합니다.", "", ""},
 	{"shadows", "볼륨 스냅샷", "볼륨의 복원 시점을 만들고 이전 파일이나 폴더를 새 위치에 복원합니다.", "", ""},
+	{"drives", "연결된 디스크", "디스크를 연결하거나 분리하면 목록이 바뀝니다. 볼륨을 선택하면 파일을 열거나 공유할 폴더를 고를 수 있습니다.", "", ""},
 }
 var clientPages = []featurePage{
 	{"files", "NAS에 연결", "서버 주소를 준비하세요. 외부에서 접속할 때는 먼저 기기를 등록하세요.", "", ""},
@@ -71,6 +72,10 @@ const (
 	alertID
 	connectHelpID
 	registerDeviceID
+	driveListID
+	driveOpenID
+	driveFolderID
+	driveTotalsID
 )
 const doneMessage = 0x8000 + 21
 
@@ -98,6 +103,8 @@ type dashWindow struct {
 	resultSummary                    string
 	resultFiles                      []string
 	cardBottom                       int
+	drives                           driveView
+	chosenVolume, chosenPath         string
 	transientStatus                  bool
 }
 
@@ -106,7 +113,11 @@ func newDash(root string, st library.Store) *dashWindow {
 	if server() {
 		pages = serverPages
 	}
-	return &dashWindow{root: root, store: st, controls: map[int]uintptr{}, back: map[uintptr]int{}, pages: pages, complete: make(chan workDone, 1)}
+	selected := 0
+	if server() {
+		selected = len(pages) - 1
+	}
+	return &dashWindow{root: root, store: st, selected: selected, drives: driveView{updates: make(chan driveResult, 1)}, controls: map[int]uintptr{}, back: map[uintptr]int{}, pages: pages, complete: make(chan workDone, 1)}
 }
 func (d *dashWindow) px(n int) int { return (n*d.dpi + 48) / 96 }
 func capacity(n uint64) string {
@@ -155,6 +166,10 @@ func (d *dashWindow) setup() error {
 		{alertID, "STATIC", "", 0, 0, 4},
 		{connectHelpID, "STATIC", "같은 네트워크에서는 서버 주소로 바로 연결하세요. 밖에서는 ‘내 기기 등록’에서 승인 코드를 먼저 등록하세요.", 0, 0, 0},
 		{registerDeviceID, "BUTTON", "내 기기 등록", 0x1000b, 0, 3},
+		{driveListID, "LISTBOX", "", 0x310101, 0x200, 0},
+		{driveOpenID, "BUTTON", "볼륨 열기", 0x1000b, 0, 3},
+		{driveFolderID, "BUTTON", "공유 폴더 선택", 0x1000b, 0, 3},
+		{driveTotalsID, "STATIC", "", 0, 0, 3},
 	} {
 		if e := d.add(w.id, w.cls, w.name, w.style, w.ex, w.f); e != nil {
 			return e
@@ -167,7 +182,7 @@ func (d *dashWindow) setup() error {
 		which = "서버용"
 		legacy = "계정·공유 관리"
 	}
-	setText(d.controls[roleID], which+"  /  6.3")
+	setText(d.controls[roleID], which+"  /  6.4")
 	setText(d.controls[legacyID], legacy)
 	addresses, _ := net.InterfaceAddrs()
 	for _, a := range addresses {
@@ -195,8 +210,8 @@ func (d *dashWindow) layout() {
 	x := side + 36
 	w := max(200, width-x-32)
 	p := d.pages[d.selected]
-	configurable := (server() && p.ID != "raid" && p.ID != "shadows") || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
-	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID} {
+	configurable := (server() && p.ID != "raid" && p.ID != "shadows" && p.ID != "drives") || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
+	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID, driveListID, driveOpenID, driveFolderID, driveTotalsID} {
 		show(d.controls[id], false)
 	}
 	d.place(brandID, 58, 21, 145, 38)
@@ -274,6 +289,16 @@ func (d *dashWindow) layout() {
 			y += 39
 			enable(d.controls[openResultID], len(d.resultFiles) > 0)
 		}
+	} else if p.ID == "drives" {
+		d.place(driveTotalsID, x, y, w, 38)
+		y += 43
+		listHeight := max(66, min(195, height-y-208))
+		d.place(driveListID, x, y, w, listHeight)
+		y += listHeight + 12
+		d.place(driveOpenID, x, y, 92, 36)
+		d.place(driveFolderID, x+99, y, 128, 36)
+		d.place(actionID, x+234, y, 145, 36)
+		y += 49
 	} else {
 		d.place(actionID, x, y, 170, 40)
 		if p.ID == "files" {
@@ -300,6 +325,7 @@ func (d *dashWindow) lockControls() {
 		enable(d.controls[100+i], !d.busy)
 	}
 	enable(d.controls[openResultID], !d.busy && len(d.resultFiles) > 0)
+	d.driveButtons()
 }
 func (d *dashWindow) setStatus(s string) { setText(d.controls[statusID], s) }
 func (d *dashWindow) reload() error {
@@ -371,7 +397,10 @@ func (d *dashWindow) reload() error {
 	} else if p.ID == "photos" {
 		action = "앨범 폴더 열기"
 	}
-	if p.ID == "raid" {
+	if p.ID == "drives" {
+		action = "빈 디스크 준비"
+		d.refreshDrives(true)
+	} else if p.ID == "raid" {
 		action = "RAID 복구 관리"
 	} else if p.ID == "shadows" {
 		action = "스냅샷 관리"
@@ -434,6 +463,10 @@ func (d *dashWindow) status() {
 	}
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
+	if p.ID == "drives" {
+		d.setStatus(d.drives.status)
+		return
+	}
 	if p.ID == "raid" || p.ID == "shadows" {
 		d.setStatus("관리 창을 열어 대상 디스크 또는 볼륨을 직접 선택하세요.")
 		return
@@ -525,7 +558,13 @@ func (d *dashWindow) click(id int) {
 				setText(d.controls[target], dir)
 			}
 		}
+	case id == driveOpenID || id == driveFolderID:
+		d.notifyError(d.useDrive(id == driveFolderID))
 	case id == refreshID:
+		if p.ID == "drives" {
+			d.refreshDrives(true)
+			return
+		}
 		d.notifyError(d.reload())
 	case id == helpID:
 		d.notifyError(openPath(filepath.Join(d.root, "사용 안내.txt")))
@@ -559,6 +598,13 @@ func (d *dashWindow) click(id int) {
 			}
 			gui.NewProc("SetFocus").Call(d.controls[field])
 			return
+		}
+		if p.ID == "files" && server() {
+			if d.chosenVolume != "" && strings.EqualFold(d.chosenPath, next.Folder) {
+				next.BoundVolume = d.chosenVolume
+			} else if strings.EqualFold(f.Folder, next.Folder) {
+				next.BoundVolume = f.BoundVolume
+			}
 		}
 		version := d.cfg.Revision
 		d.startWork(func() workDone {
@@ -605,6 +651,8 @@ func (d *dashWindow) click(id int) {
 		}
 	case id == actionID:
 		switch p.ID {
+		case "drives":
+			d.notifyError(openRole(d.root, "drive-panel"))
 		case "raid":
 			d.notifyError(openRole(d.root, "raid-panel"))
 		case "shadows":
@@ -633,7 +681,23 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			d.layout()
 		}
 		return 0, true
+	case 0x219:
+		if d.pages[d.selected].ID == "drives" {
+			d.refreshDrives(true)
+		}
+		return 0, false
+	case drivesMessage:
+		d.finishDrives()
+		return 0, true
 	case 0x111:
+		if int(w&0xffff) == driveListID && w>>16 == 1 {
+			d.driveButtons()
+			return 0, true
+		}
+		if int(w&0xffff) == driveListID && w>>16 == 2 {
+			d.click(driveOpenID)
+			return 0, true
+		}
 		if int(w&0xffff) == resultsID && w>>16 == 2 {
 			d.click(openResultID)
 			return 0, true
@@ -643,6 +707,9 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case 0x113:
+		if d.pages[d.selected].ID == "drives" {
+			d.refreshDrives(false)
+		}
 		if !d.busy {
 			d.status()
 		}

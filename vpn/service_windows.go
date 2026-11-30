@@ -34,7 +34,7 @@ func ensureService(root string) error {
 	defer m.Disconnect()
 	s, e := m.OpenService(svcName())
 	if errors.Is(e, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		s, e = m.CreateService(svcName(), filepath.Join(root, "ChaZeumVPN.exe"), mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "차즘 NAS 6.3 " + role + " 서비스", Description: "차즘 NAS 서비스와 등록한 기기 연결"}, "service")
+		s, e = m.CreateService(svcName(), filepath.Join(root, "ChaZeumVPN.exe"), mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "차즘 NAS 6.4 " + role + " 서비스", Description: "차즘 NAS 서비스와 등록한 기기 연결"}, "service")
 	}
 	if e != nil {
 		return e
@@ -47,8 +47,8 @@ func ensureService(root string) error {
 	if !strings.EqualFold(cfg.BinaryPathName, windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "service"})) && !strings.EqualFold(cfg.BinaryPathName, `"`+filepath.Join(root, "ChaZeumVPN.exe")+`" service`) {
 		return errors.New("기존 서비스의 실행 경로가 차즘 NAS와 다릅니다.")
 	}
-	if cfg.DisplayName == "차즘 NAS 6.1 "+role+" 서비스" || cfg.DisplayName == "차즘 NAS 6.2 "+role+" 서비스" {
-		cfg.DisplayName = "차즘 NAS 6.3 " + role + " 서비스"
+	if cfg.DisplayName == "차즘 NAS 6.3 "+role+" 서비스" || cfg.DisplayName == "차즘 NAS 6.1 "+role+" 서비스" || cfg.DisplayName == "차즘 NAS 6.2 "+role+" 서비스" {
+		cfg.DisplayName = "차즘 NAS 6.4 " + role + " 서비스"
 		if e = s.UpdateConfig(cfg); e != nil {
 			return e
 		}

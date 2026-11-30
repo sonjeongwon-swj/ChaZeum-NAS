@@ -106,6 +106,16 @@ func saveFeature(root, kind string, f library.Feature, revision uint64) error {
 	if !server() && !slices.Contains([]string{"backup", "sync", "search"}, kind) {
 		return errors.New("이 기능은 서버용에서 설정하세요.")
 	}
+	f.BoundShare = ""
+	if !server() || kind != "files" || !f.Enabled {
+		f.BoundVolume = ""
+	}
+	if f.BoundVolume != "" {
+		_, f.BoundShare, e = boundSharePath(root, f.Folder, f.BoundVolume)
+		if e != nil {
+			return e
+		}
+	}
 	if f.Enabled && server() {
 		for _, value := range append(f.Locations(), f.Peer) {
 			if strings.HasPrefix(value, `\\`) {
@@ -150,6 +160,11 @@ func saveFeature(root, kind string, f library.Feature, revision uint64) error {
 					}
 				} else {
 					return e
+				}
+			}
+			if b.Enabled && b.BoundVolume != "" {
+				if err := mountBoundShare(root, b); err != nil {
+					return err
 				}
 			}
 			return applyShares(kind, a, b)

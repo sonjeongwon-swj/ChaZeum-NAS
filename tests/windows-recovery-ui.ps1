@@ -18,7 +18,7 @@ function Open-RecoveryWindow([int]$page,[string]$title){
 function Test-RecoveryDashboard {
     $null=Start-Process -FilePath $app -ArgumentList dashboard -PassThru
     $script:dashboard=Await-State {
-        $h=[CzWindow]::FindWindow('ChaZeumNAS63DashboardServer','차즘 NAS 6.3 · 서버용')
+        $h=[CzWindow]::FindWindow('ChaZeumNAS64DashboardServer','차즘 NAS 6.4 · 서버용')
         if([CzWindow]::IsWindowVisible($h)){return $h}
     } 'reopened installed server' 25
     $w=Open-RecoveryWindow 109 'RAID 재구축'

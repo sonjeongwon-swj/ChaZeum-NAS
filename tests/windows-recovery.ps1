@@ -5,9 +5,9 @@ if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted
 . "$PSScriptRoot/windows-fixture-disks.ps1"
 $app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
 if((Get-Service 'ChaZeumNAS6Server').Status -ne 'Running' -or (Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue)){throw 'Server-only setup required'}
-function Recovery([hashtable]$body,[switch]$ExpectFailure){
+function Recovery([hashtable]$body,[switch]$ExpectFailure,[string[]]$Arguments=@("recovery")){
     $i=[Diagnostics.ProcessStartInfo]::new()
-    $i.FileName=$app;$i.ArgumentList.Add('recovery');$i.UseShellExecute=$false;$i.CreateNoWindow=$true
+    $i.FileName=$app;foreach($arg in $Arguments){$i.ArgumentList.Add($arg)};$i.UseShellExecute=$false;$i.CreateNoWindow=$true
     $i.RedirectStandardInput=$true;$i.RedirectStandardOutput=$true;$i.RedirectStandardError=$true
     $i.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
     $i.StandardOutputEncoding=[Text.Encoding]::UTF8;$i.StandardErrorEncoding=[Text.Encoding]::UTF8
@@ -19,7 +19,7 @@ function Recovery([hashtable]$body,[switch]$ExpectFailure){
         $msg=$err.GetAwaiter().GetResult()
         if($ExpectFailure){if($p.ExitCode -eq 0){throw "Accepted unsafe input to $($body.action)"};return}
         if($p.ExitCode -ne 0){throw "$($body.action) failed: $msg"}
-        return ($out.GetAwaiter().GetResult()|ConvertFrom-Json -Depth 12)
+        $reply=$out.GetAwaiter().GetResult();if($reply){return ($reply|ConvertFrom-Json -Depth 12)}
     }finally{$p.Dispose()}
 }
 function Await-State([scriptblock]$test,[string]$why,[int]$seconds=150){
@@ -31,19 +31,23 @@ function Await-State([scriptblock]$test,[string]$why,[int]$seconds=150){
 }
 $n=[int]$env:CZ_TEST_ROUND
 $style=if($n%2){'Mirror'}else{'Parity'}
+. "$PSScriptRoot/windows-drives.ps1"
+if($n -eq 1){. "$PSScriptRoot/windows-recovery-ui.ps1"}
+$driveEvidence=Test-DataDrives
 $images=@(New-RecoveryDiskImages)
 if($images.Count -ne 4 -or @($images|Where-Object {$_.Physical.CanPool}).Count -ne 4){throw 'Four separate blank disks required'}
-$ss=@(Get-StorageSubSystem | Where-Object FriendlyName -like 'Windows Storage*')
-if($ss.Count -ne 1){throw 'Expected exactly one local storage provider'}
-$name='CZ-QA-'+[guid]::NewGuid().ToString('N')
-$pool=New-StoragePool -FriendlyName $name -StorageSubSystemUniqueId $ss[0].UniqueId -PhysicalDisks @($images[0].Physical,$images[1].Physical,$images[2].Physical)
-$columns=if($style -eq 'Mirror'){1}else{3}
-$vd=New-VirtualDisk -StoragePoolUniqueId $pool.UniqueId -FriendlyName ($name+'-volume') -Size 2GB -ResiliencySettingName $style -ProvisioningType Fixed -NumberOfColumns $columns
+$create=@{action='drive-prepare';layout=$style;disks=@($images[0..2]|ForEach-Object {$_.Physical.UniqueId});gib=2;requestId=[guid]::NewGuid().ToString('N')}
+$ready=Recovery $create
+if($ready.state -ne 'Ready' -or $ready.disks.Count -ne 3 -or -not $ready.volume){throw 'Installed software did not prepare the selected disks'}
+$name=$ready.name;$letter=$ready.drive
+$pool=Get-StoragePool -FriendlyName $name
+$vd=$pool|Get-VirtualDisk
 $disk=$vd|Get-Disk
-if($disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or $disk.Size -ne 2GB -or $vd.FriendlyName -ne ($name+'-volume')){throw 'Refusing to format an unverified test device'}
-$p=$disk|Initialize-Disk -PartitionStyle GPT -PassThru|New-Partition -UseMaximumSize -AssignDriveLetter
-$null=$p|Format-Volume -FileSystem NTFS -NewFileSystemLabel 'CZ-QA' -Confirm:$false
-$letter=$p.DriveLetter+':'
+if($disk.IsBoot -or $disk.IsSystem -or $disk.Size -ne 2GB -or $vd.ResiliencySettingName -ne $style -or (Get-Volume -DriveLetter $letter[0]).FileSystem -ne 'NTFS'){throw 'Windows volume does not agree with the chosen layout'}
+$c=Recovery @{action='drive-list'}
+if(@($c.rows|Where-Object {$_.type -eq 'member' -and $_.id -in $create.disks}).Count -ne 3 -or @($c.rows|Where-Object {$_.type -eq 'volume' -and $_.id -eq $ready.volume -and $_.layout -eq $style}).Count -ne 1){throw 'Inventory did not distinguish all three physical pool members and their data volume'}
+$driveEvidence.poolLayout=$style
+$driveEvidence|ConvertTo-Json -Depth 5|Set-Content -LiteralPath 'drive-results.json' -Encoding utf8
 $root=$letter+'\'
 $docs=Join-Path $root '강의 자료'
 $null=[IO.Directory]::CreateDirectory($docs)
@@ -94,7 +98,6 @@ $null=Await-State {
 Recovery @{action='raid-start';pool=$request.pool;failed=$request.failed;spare=$other.Physical.UniqueId} -ExpectFailure
 $guiRAID=$false;$guiSnapshot=$false
 if($n -eq 1){
-    . "$PSScriptRoot/windows-recovery-ui.ps1"
     $guiRAID=Test-RecoveryDashboard
 }else{
     $started=Recovery $request

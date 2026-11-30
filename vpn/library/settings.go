@@ -28,11 +28,13 @@ type Feature struct {
 	Address     string   `json:"address,omitempty"`
 	MoreFolders []string `json:"moreFolders,omitempty"`
 	AlertURL    string   `json:"alertURL,omitempty"`
+	BoundVolume string   `json:"boundVolume,omitempty"`
+	BoundShare  string   `json:"boundShare,omitempty"`
 }
 
 func (f Feature) Equal(g Feature) bool {
 	return f.Enabled == g.Enabled && f.Configured == g.Configured && f.Folder == g.Folder &&
-		f.AlertURL == g.AlertURL && f.Peer == g.Peer && f.Address == g.Address && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
+		f.BoundVolume == g.BoundVolume && f.BoundShare == g.BoundShare && f.AlertURL == g.AlertURL && f.Peer == g.Peer && f.Address == g.Address && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
 }
 
 func (f Feature) Locations() []string {

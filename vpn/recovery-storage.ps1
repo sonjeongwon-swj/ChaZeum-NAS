@@ -157,6 +157,8 @@ function ShadowRows($v) {
 }
 try {
     $value = switch ($r.action) {
+        'drive-list' { DriveInventory; break }
+        'drive-prepare' { NewDataDrive; break }
         'raid-list' { PoolList; break }
         'raid-start' { Rebuild $false; break }
         'raid-finish' { Rebuild $true; break }
