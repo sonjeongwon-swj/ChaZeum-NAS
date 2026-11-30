@@ -9,7 +9,7 @@ if($round -lt 1 -or $round -gt 20){throw 'Invalid virtual test round'}
 if($round -eq 1){. "$PSScriptRoot/capture-window.ps1"}
 $fixture=Join-Path $env:RUNNER_TEMP ('ChaZeum62-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
-$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.4.0.2.exe'
+$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.4.0.3.exe'
 $app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
 $service='ChaZeumNAS6Server'
 $admin=[Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -55,7 +55,7 @@ function Show-TestState {
 function Install-Server {
     $process=Start-Process -FilePath $unified -PassThru
     $chooser=Wait-For {
-        $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.4.0.2 통합 설치')
+        $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.4.0.3 통합 설치')
         if($w -ne [IntPtr]::Zero){
             [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($w,[ref]$owner)
             if($owner -eq $process.Id -and [CzWindow]::IsWindowVisible($w)){$w}
@@ -67,7 +67,7 @@ function Install-Server {
     $handle=Wait-For { $win=Window;if([CzWindow]::IsWindowVisible($win) -and [CzWindow]::GetDlgItem($win,108) -ne [IntPtr]::Zero){$win} } 'native server dashboard'
     $null=Wait-For {(Get-Service $service).Status -eq 'Running'} 'server service Running'
     if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Client service was installed'}
-    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.4.0.2'){throw 'Wrong installer version'}
+    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.4.0.3'){throw 'Wrong installer version'}
     return $handle
 }
 function Close-Window($handle){
@@ -143,6 +143,7 @@ $summary=@()
     } 'media HTTP service on the selected LAN and current folder'
     . "$PSScriptRoot/windows-features-62.ps1"
     . "$PSScriptRoot/windows-management.ps1"
+    . "$PSScriptRoot/windows-backup-repair.ps1"
     Close-Window $win
     $win=Install-Server
     $current=Library @('get')

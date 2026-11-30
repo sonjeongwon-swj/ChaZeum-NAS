@@ -1,7 +1,13 @@
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $os=Get-CimInstance Win32_OperatingSystem
-$cpu=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
+$cpuUsage=$null
+try {
+    $cpu=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
+    if ($null -ne $cpu.PercentProcessorTime -and $cpu.PercentProcessorTime -ge 0 -and $cpu.PercentProcessorTime -le 100) {
+        $cpuUsage=[int]$cpu.PercentProcessorTime
+    }
+} catch {}
 $total=[int64]$os.TotalVisibleMemorySize*1024
 $free=[int64]$os.FreePhysicalMemory*1024
 $processors=@(Get-CimInstance Win32_Processor)
@@ -34,11 +40,10 @@ if($svc){
     if($svc.Status -eq 'Running'){
         try{
             $vms=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem|Where-Object {$_.Name -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'}|ForEach-Object {
-                $state=switch([int]$_.EnabledState){2{'실행 중'} 3{'꺼짐'} 6{'저장됨'} 9{'일시 중지'} default{[string]$_.EnabledState}}
-                [ordered]@{name=$_.ElementName;state=$state}
+                [ordered]@{name=$_.ElementName;state=[string]$_.EnabledState}
             })
             $hv='관리 서비스 실행 중'
         }catch{$hv='가상 컴퓨터 목록 조회 불가'}
     }
 }
-[ordered]@{hostName=[Environment]::MachineName;cpu=[int]$cpu.PercentProcessorTime;processor=(@($processors.Name|Sort-Object -Unique) -join ' / ');threads=[int]([Environment]::ProcessorCount);graphics=$gpus;ram=$total;used=$total-$free;adapters=$adapters;multi=$multi;hyperv=$hv;vms=$vms}|ConvertTo-Json -Depth 5 -Compress
+[ordered]@{hostName=[Environment]::MachineName;cpu=$cpuUsage;processor=(@($processors.Name|Sort-Object -Unique) -join ' / ');threads=[int]([Environment]::ProcessorCount);graphics=$gpus;ram=$total;used=$total-$free;adapters=$adapters;multi=$multi;hyperv=$hv;vms=$vms}|ConvertTo-Json -Depth 5 -Compress

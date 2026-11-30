@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,9 +19,10 @@ import (
 )
 
 type Record struct {
-	Size     int64  `json:"size"`
-	Modified int64  `json:"modified"`
-	SHA      string `json:"sha256"`
+	Size        int64  `json:"size"`
+	Modified    int64  `json:"modified"`
+	SHA         string `json:"sha256"`
+	ChangeStamp string `json:"changeStamp,omitempty"`
 }
 type Inventory map[string]Record
 
@@ -63,15 +65,24 @@ func scan(ctx context.Context, root *os.Root, old Inventory, include func(string
 		if err != nil {
 			return err
 		}
-		if before, ok := old[name]; ok && before.Size == info.Size() && before.Modified == info.ModTime().UnixNano() && isHash(before.SHA) {
-			result[name] = before
-			return nil
-		}
 		f, err := root.Open(filepath.FromSlash(name))
 		if err != nil {
 			return err
 		}
 		defer f.Close()
+		opened, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+			return fmt.Errorf("%s 파일이 수정 중입니다.", name)
+		}
+		stamp := fileChangeStamp(f, opened)
+		if before, ok := old[name]; ok && stamp != "" && before.ChangeStamp == stamp &&
+			before.Size == opened.Size() && before.Modified == opened.ModTime().UnixNano() && isHash(before.SHA) {
+			result[name] = before
+			return nil
+		}
 		digest := sha256.New()
 		n, err := io.Copy(digest, readContext{ctx, f})
 		if err != nil {
@@ -81,10 +92,10 @@ func scan(ctx context.Context, root *os.Root, old Inventory, include func(string
 		if err != nil {
 			return err
 		}
-		if n != info.Size() || after.Size() != n || !info.ModTime().Equal(after.ModTime()) {
+		if n != opened.Size() || after.Size() != n || !opened.ModTime().Equal(after.ModTime()) || stamp != fileChangeStamp(f, after) {
 			return fmt.Errorf("%s 파일이 수정 중입니다.", name)
 		}
-		result[name] = Record{n, after.ModTime().UnixNano(), hex.EncodeToString(digest.Sum(nil))}
+		result[name] = Record{Size: n, Modified: after.ModTime().UnixNano(), SHA: hex.EncodeToString(digest.Sum(nil)), ChangeStamp: stamp}
 		return nil
 	})
 	return result, err
@@ -220,19 +231,10 @@ func BackupContext(ctx context.Context, source, repository string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if len(ids) > 0 && len(old) == len(current) {
-		changed := false
-		for k, v := range current {
-			if v != old[k] {
-				changed = true
-				break
-			}
-		}
-		if !changed {
-			return ids[len(ids)-1], nil
-		}
-	}
 	for _, k := range keys(current) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		v := current[k]
 		blob := "objects/" + v.SHA[:2] + "/" + v.SHA
 		info, err := dst.Stat(filepath.FromSlash(blob))
@@ -245,6 +247,9 @@ func BackupContext(ctx context.Context, source, repository string) (string, erro
 		if err = copyRecord(ctx, src, k, dst, blob, v); err != nil {
 			return "", err
 		}
+	}
+	if len(ids) > 0 && maps.Equal(old, current) {
+		return ids[len(ids)-1], nil
 	}
 	suffix, err := Unique()
 	if err != nil {

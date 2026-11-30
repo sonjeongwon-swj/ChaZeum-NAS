@@ -17,6 +17,11 @@ try{
     if($probeVm -and !@($node.VMs|Where-Object {$_.Name -eq $probeVm.Name -and $_.State -eq '꺼짐'}).Count){throw 'The app missed the specifically created powered-off Hyper-V VM'}
 }finally{if($probeVm){Get-VM -Id $probeVm.Id -ErrorAction Stop|Remove-VM -Force -ErrorAction Stop}}
 if(!$node.Processor -or $node.Threads -lt 1 -or $node.HostName -ne [Environment]::MachineName -or $node.CPU -lt 0 -or $node.CPU -gt 100 -or $node.Used -le 0 -or $node.Used -gt $node.RAM -or !$node.Adapters.Count -or !$node.Docker -or !$node.HyperV){throw 'Incomplete real local system metrics'}
+$containerCount=$null
+if ($node.Docker -eq '로컬 엔진 연결됨') {
+    if ($null -eq $node.Containers) {throw 'The list from a connected Docker engine must be an array'}
+    $containerCount=$node.Containers.Count
+} elseif ($null -ne $node.Containers) {throw 'An unavailable Docker engine must not report a count'}
 $os=Get-CimInstance Win32_OperatingSystem
 if($node.RAM -ne ([int64]$os.TotalVisibleMemorySize*1024)){throw 'Installed server memory measurement differs from Windows'}
 [CzWindow]::Click($win,112)
@@ -55,4 +60,4 @@ Test-ReadableDashboard $win $true @()|ConvertTo-Json -Depth 4|Set-Content 'layou
 [CzWindow]::Click($win,111)
 $null=Wait-For {[CzWindow]::Read($win,4) -eq '연결된 디스크' -and [CzWindow]::Read($win,107).Contains('켜짐') -and [CzWindow]::Read($win,108).Contains('켜짐')} 'all original Korean menu labels and enabled states'
 if($round -eq 1){Save-Window $win 'readable-home'}
-[ordered]@{round=$round;cpu=$node.CPU;memory=$node.RAM;adapters=$node.Adapters.Count;docker=$node.Docker;hyperv=$node.HyperV;containers=@($node.Containers).Count;virtualMachines=@($node.VMs).Count;identifiedTestVM=($null -ne $probeVm);files=$use.Files;duplicateGroups=$use.DuplicateGroups;versions=$versions.Count;restoredSha=$oldRow[0].Record.sha256;rateSamples=@($node.Adapters|Where-Object {$null -ne $_.Rx -and $null -ne $_.Tx}).Count;nativeUI=$true;preserved=$true}|ConvertTo-Json -Depth 4|Set-Content 'management-results.json' -Encoding utf8
+[ordered]@{round=$round;cpu=$node.CPU;memory=$node.RAM;adapters=$node.Adapters.Count;docker=$node.Docker;hyperv=$node.HyperV;containers=$containerCount;virtualMachines=$node.VMs.Count;identifiedTestVM=($null -ne $probeVm);files=$use.Files;duplicateGroups=$use.DuplicateGroups;versions=$versions.Count;restoredSha=$oldRow[0].Record.sha256;rateSamples=@($node.Adapters|Where-Object {$null -ne $_.Rx -and $null -ne $_.Tx}).Count;nativeUI=$true;preserved=$true}|ConvertTo-Json -Depth 4|Set-Content 'management-results.json' -Encoding utf8

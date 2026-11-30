@@ -29,7 +29,7 @@ type adapterState struct {
 }
 type serverSnapshot struct {
 	HostName   string
-	CPU        int
+	CPU        *int
 	Processor  string
 	Threads    int
 	Graphics   []string
@@ -69,7 +69,7 @@ func dockerInventory(ctx context.Context) (string, []nodeState) {
 	if err != nil {
 		return "로컬 Docker 엔진 조회 불가", nil
 	}
-	var rows []nodeState
+	rows := make([]nodeState, 0)
 	for _, line := range bytes.Split(bytes.TrimSpace(out), []byte{'\n'}) {
 		if len(line) == 0 {
 			continue
@@ -82,6 +82,35 @@ func dockerInventory(ctx context.Context) (string, []nodeState) {
 	}
 	return "로컬 엔진 연결됨", rows
 }
+func hyperVState(code string) string {
+	switch code {
+	case "2":
+		return "실행 중"
+	case "3":
+		return "꺼짐"
+	case "4":
+		return "종료 중"
+	case "6":
+		return "오프라인"
+	case "9", "32768":
+		return "일시 중지"
+	case "32769":
+		return "저장됨"
+	case "32770", "10":
+		return "시작 중"
+	case "32773":
+		return "저장 중"
+	case "32774":
+		return "중지 중"
+	case "32776":
+		return "일시 중지 중"
+	case "32777":
+		return "다시 시작 중"
+	default:
+		return "상태 코드 " + code
+	}
+}
+
 func systemReport(ctx context.Context) (serverSnapshot, error) {
 	var v serverSnapshot
 	ps, err := powershellPath()
@@ -99,12 +128,19 @@ func systemReport(ctx context.Context) (serverSnapshot, error) {
 	if err = json.Unmarshal(data, &v); err != nil {
 		return v, err
 	}
+	for i := range v.VMs {
+		v.VMs[i].State = hyperVState(v.VMs[i].State)
+	}
 	v.Docker, v.Containers = dockerInventory(ctx)
 	return v, nil
 }
 func (v serverSnapshot) display() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s   ·   %s\r\nCPU 사용률  %d%%\r\n메모리  %s 사용 / %s\r\n", v.HostName, time.Now().Format("15:04:05"), v.CPU, capacity(uint64(v.Used)), capacity(uint64(v.RAM)))
+	cpu := "조회 불가"
+	if v.CPU != nil {
+		cpu = fmt.Sprintf("%d%%", *v.CPU)
+	}
+	fmt.Fprintf(&b, "%s   ·   %s\r\nCPU 사용률  %s\r\n메모리  %s 사용 / %s\r\n", v.HostName, time.Now().Format("15:04:05"), cpu, capacity(uint64(v.Used)), capacity(uint64(v.RAM)))
 	fmt.Fprintf(&b, "CPU  %s  ·  논리 프로세서 %d개\r\n", v.Processor, v.Threads)
 	if len(v.Graphics) > 0 {
 		fmt.Fprintf(&b, "그래픽  %s\r\n", strings.Join(v.Graphics, " / "))
@@ -127,6 +163,9 @@ func (v serverSnapshot) display() string {
 		}
 	}
 	fmt.Fprintf(&b, "\r\nSMB 다중 채널 설정  %s\r\n\r\nDocker  ·  %s", multi, v.Docker)
+	if v.Containers != nil {
+		fmt.Fprintf(&b, "  ·  컨테이너 %d개", len(v.Containers))
+	}
 	for _, a := range v.Containers {
 		fmt.Fprintf(&b, "\r\n    %s   %s", a.Name, a.State)
 	}

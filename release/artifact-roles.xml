@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="Chazeum-NAS_SERVER_6.4.0.2.exe" original-filename="Chazeum-NAS_SERVER.exe" company-name="ChaZeum NAS" product-name="차즘 NAS" file-version="6.4.0.2" product-version="6.4.0.2"><authenticode-sign/></pe-file>
-    <pe-file path="Chazeum-NAS_USER_6.4.0.2.exe" original-filename="Chazeum-NAS_USER.exe" company-name="ChaZeum NAS" product-name="차즘 NAS" file-version="6.4.0.2" product-version="6.4.0.2"><authenticode-sign/></pe-file>
+    <pe-file path="Chazeum-NAS_SERVER_6.4.0.3.exe" original-filename="Chazeum-NAS_SERVER.exe" company-name="ChaZeum NAS" product-name="차즘 NAS" file-version="6.4.0.3" product-version="6.4.0.3"><authenticode-sign/></pe-file>
+    <pe-file path="Chazeum-NAS_USER_6.4.0.3.exe" original-filename="Chazeum-NAS_USER.exe" company-name="ChaZeum NAS" product-name="차즘 NAS" file-version="6.4.0.3" product-version="6.4.0.3"><authenticode-sign/></pe-file>
   </zip-file>
 </artifact-configuration>
