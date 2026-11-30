@@ -26,7 +26,7 @@ func uninstallEntry(root string) error {
 	if server() {
 		title = "차즘 NAS 6.4 · 서버용"
 	}
-	for n, v := range map[string]string{"DisplayName": title, "DisplayVersion": "6.4.0.1", "Publisher": "ChaZeum NAS", "DisplayIcon": filepath.Join(root, desktopName()), "UninstallString": windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "uninstall"})} {
+	for n, v := range map[string]string{"DisplayName": title, "DisplayVersion": "6.4.0.2", "Publisher": "ChaZeum NAS", "DisplayIcon": filepath.Join(root, desktopName()), "UninstallString": windows.ComposeCommandLine([]string{filepath.Join(root, "ChaZeumVPN.exe"), "uninstall"})} {
 		if e = k.SetStringValue(n, v); e != nil {
 			return e
 		}

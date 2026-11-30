@@ -5,19 +5,29 @@ Add-Type -AssemblyName System.Drawing
 $raid=$env:CZ_RECOVERY_PAGE -eq 'raid-panel'
 $form=New-Object Windows.Forms.Form
 $form.Text=if($raid){'차즘 NAS · RAID 재구축'}else{'차즘 NAS · 볼륨 스냅샷'}
-$form.AutoScaleMode='Dpi'
+$form.AutoScaleDimensions=New-Object Drawing.SizeF(96,96);$form.AutoScaleMode='Dpi'
 $form.ClientSize=New-Object Drawing.Size(780,590)
-$form.MinimumSize=New-Object Drawing.Size(720,635)
+$form.MinimumSize=New-Object Drawing.Size(360,300)
 $form.StartPosition='CenterScreen'
 $form.BackColor=[Drawing.Color]::FromArgb(246,248,251)
 $form.Font=New-Object Drawing.Font('맑은 고딕',10)
 $screen=New-Object Windows.Forms.TableLayoutPanel
-$screen.Dock='Fill';$screen.Padding=New-Object Windows.Forms.Padding(22)
+$screen.Dock='None';$screen.Padding=New-Object Windows.Forms.Padding(22)
 $screen.ColumnCount=3
 foreach($spec in @(@('Absolute',148),@('Percent',100),@('Absolute',94))){
     [void]$screen.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle($spec[0],[float]$spec[1])))
 }
-$form.Controls.Add($screen)
+$viewport=New-Object Windows.Forms.Panel
+$viewport.Dock='Fill';$viewport.AutoScroll=$true
+$form.Controls.Add($viewport);$viewport.Controls.Add($screen)
+function ResizeContent {
+    $factor=[Math]::Max(1,$form.DeviceDpi/96.0)
+    $minW=[int][Math]::Ceiling(780*$factor);$minH=[int][Math]::Ceiling(590*$factor)
+    $avail=$viewport.ClientSize
+    $w=[Math]::Max($minW,$avail.Width);$h=[Math]::Max($minH,$avail.Height)
+    if($screen.Width -ne $w -or $screen.Height -ne $h){$screen.Size=New-Object Drawing.Size($w,$h)}
+}
+$viewport.add_SizeChanged({ResizeContent});$form.add_Shown({ResizeContent})
 function Label($text) {
     $c=New-Object Windows.Forms.Label
     $c.Text=$text;$c.Dock='Fill';$c.TextAlign='MiddleLeft';return $c
@@ -84,6 +94,9 @@ $script:running=$null;$script:catalog=$null;$script:filling=$false;$script:notic
 $script:pending='';$script:outTask=$null;$script:errTask=$null
 function ItemId($combo){if($combo.SelectedItem){return [string]$combo.SelectedItem.Id};return ''}
 function Fill($combo,$items,$selected) {
+    $wide=$combo.ClientSize.Width
+    foreach($choice in $items){$wide=[Math]::Max($wide,[Windows.Forms.TextRenderer]::MeasureText([string]$choice.Text,$combo.Font).Width+30)}
+    $combo.DropDownWidth=[Math]::Min($wide,[Windows.Forms.Screen]::FromControl($combo).WorkingArea.Width)
     $combo.Items.Clear()
     foreach($item in $items){
         [void]$combo.Items.Add($item)

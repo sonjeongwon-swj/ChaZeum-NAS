@@ -82,17 +82,22 @@ function Test-DataDrives {
     $cfg=Recovery @{} -Arguments @('library','get')
     $null=Recovery @{revision=$cfg.revision;feature=$original.features.files} -Arguments @('library','set','files')
     foreach($f in $fixtures){$null=Dismount-DiskImage -ImagePath $f.Path}
-    if($n -eq 10){
+    if($n -in 10,20){
         $before=Recovery @{action='drive-list'}
         $mib=[uint64][Math]::Floor(24000000000000/1MB)
-        $large=@(New-RecoveryDiskImages -Count 8 -MaximumMiB $mib)
+        if($n -eq 20){
+            $hdd=[uint64][Math]::Floor(32000000000000/1MB)
+            $ssd=[uint64][Math]::Floor(8000000000000/1MB)
+            $large=@(New-RecoveryDiskImages -Count 6 -MaximumMiB $hdd)+@(New-RecoveryDiskImages -Count 2 -MaximumMiB $ssd)
+            $expectedRaw=(6*$hdd+2*$ssd)*1MB
+        }else{$large=@(New-RecoveryDiskImages -Count 8 -MaximumMiB $mib);$expectedRaw=8*$mib*1MB}
         $after=Recovery @{action='drive-list'}
         foreach($img in $large){
             $r=Find-DriveRow $after disk $img.Physical.UniqueId
-            if(-not $r.blank -or $r.size -ne $mib*1MB){throw 'Large raw device capacity or identity differs'}
+            if(-not $r.blank -or $r.size -ne $img.Physical.Size){throw 'Large raw device capacity or identity differs'}
         }
         $total=[uint64]$after.raw-[uint64]$before.raw
-        if($total -ne 8*$mib*1MB -or @($large.Physical.UniqueId|Sort-Object -Unique).Count -ne 8){throw 'Aggregate large-disk capacity differs from eight distinct native device sizes'}
+        if($total -ne $expectedRaw -or @($large.Physical.UniqueId|Sort-Object -Unique).Count -ne 8){throw 'Aggregate large-disk capacity differs from eight distinct native device sizes'}
         $evidence.largeDisks=8;$evidence.largeRawBytes=$total
         foreach($f in $large){$null=Dismount-DiskImage -ImagePath $f.Path}
     }

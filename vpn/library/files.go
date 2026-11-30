@@ -275,7 +275,57 @@ func SnapshotIDs(repository string) ([]string, error) {
 	sort.Strings(names)
 	return names, nil
 }
+
+type FileVersion struct {
+	ID     string
+	Name   string
+	Record Record
+}
+
+func FileVersions(repository, query string) ([]FileVersion, error) {
+	query = strings.ReplaceAll(strings.TrimSpace(query), "\\", "/")
+	if !localName(query) {
+		return nil, errors.New("백업 당시의 파일 이름이나 상대 경로를 입력하세요.")
+	}
+	ids, err := SnapshotIDs(repository)
+	if err != nil {
+		return nil, err
+	}
+	src, err := openDir(repository)
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	var result []FileVersion
+	for i := len(ids) - 1; i >= 0; i-- {
+		var manifest Inventory
+		if err := readJSON(src, "snapshots/"+ids[i]+".json", &manifest); err != nil {
+			return nil, err
+		}
+		for _, name := range keys(manifest) {
+			if !(strings.EqualFold(name, query) || !strings.Contains(query, "/") && strings.EqualFold(path.Base(name), query)) {
+				continue
+			}
+			r := manifest[name]
+			if !localName(name) || !isHash(r.SHA) || r.Size < 0 {
+				return nil, errors.New("손상된 백업 기록입니다.")
+			}
+			result = append(result, FileVersion{ids[i], name, r})
+		}
+	}
+	return result, nil
+}
+
 func Restore(repository, id, target string) (string, error) {
+	return restore(repository, id, target, "")
+}
+func RestoreFile(repository, id, target, name string) (string, error) {
+	if !localName(name) {
+		return "", errors.New("복원할 파일의 상대 경로를 확인하세요.")
+	}
+	return restore(repository, id, target, name)
+}
+func restore(repository, id, target, only string) (string, error) {
 	if !localName(id) || strings.Contains(id, "/") || Overlaps(repository, target) {
 		return "", errors.New("복원 위치 또는 백업 이름을 확인하세요.")
 	}
@@ -287,6 +337,13 @@ func Restore(repository, id, target string) (string, error) {
 	var manifest Inventory
 	if err = readJSON(src, "snapshots/"+id+".json", &manifest); err != nil {
 		return "", err
+	}
+	if only != "" {
+		record, ok := manifest[only]
+		if !ok {
+			return "", errors.New("선택한 시점에 이 파일이 없습니다.")
+		}
+		manifest = Inventory{only: record}
 	}
 	dst, err := openDir(target)
 	if err != nil {
@@ -324,5 +381,5 @@ func Restore(repository, id, target string) (string, error) {
 	if err = dst.Rename(tmp, final); err != nil {
 		return "", err
 	}
-	return filepath.Join(target, final), nil
+	return filepath.Join(target, final, filepath.FromSlash(only)), nil
 }

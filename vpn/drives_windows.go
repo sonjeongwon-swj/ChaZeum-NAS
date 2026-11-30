@@ -156,7 +156,7 @@ func (d *dashWindow) layoutDrives(x, y, w, height int) int {
 		setText(d.controls[descriptionID], p.Summary)
 		setText(d.controls[driveUseID], "디스크 그대로 쓰기")
 		setText(d.controls[actionID], "여러 디스크로 보호하기 (RAID)")
-		if w >= 456 {
+		if w >= 2*max(d.fittedButton(driveUseID, 0), d.fittedButton(actionID, 0))+14 {
 			half := (w - 14) / 2
 			d.place(driveUseID, x, y, half, 43)
 			d.place(actionID, x+half+14, y, w-half-14, 43)
@@ -165,12 +165,15 @@ func (d *dashWindow) layoutDrives(x, y, w, height int) int {
 			y += 81
 		} else {
 			d.place(driveUseID, x, y, w, 36)
-			d.place(actionID, x, y+43, w, 36)
-			y += 88
+			d.place(driveUseHintID, x, y+38, w, 23)
+			d.place(actionID, x, y+66, w, 36)
+			d.place(driveProtectHintID, x, y+104, w, 23)
+			y += 136
 		}
 	}
-	d.place(driveTotalsID, x, y, w, 30)
-	y += 35
+	totalsH := d.captionHeight(driveTotalsID, w, 30)
+	d.place(driveTotalsID, x, y, w, totalsH)
+	y += totalsH + 5
 	listHeight := max(63, min(201, height-y-180))
 	d.place(driveListID, x, y, w, listHeight)
 	y += listHeight + 10
@@ -261,6 +264,7 @@ func (d *dashWindow) renderDriveRows() {
 			winSend.Call(box, 0x186, uintptr(i), 0)
 		}
 	}
+	d.setListWidth(driveListID, d.driveLabels())
 	if scroll < uintptr(len(rows)) {
 		winSend.Call(box, 0x197, scroll, 0)
 	}
@@ -351,4 +355,21 @@ func (d *dashWindow) useDriveRow(row *driveRow, pick bool) error {
 	d.transientStatus = true
 	d.setStatus("폴더를 선택했습니다. 사용할 Windows 계정을 입력하고 공유를 켠 뒤 저장하세요.")
 	return nil
+}
+
+func (d *dashWindow) driveLabels() []string {
+	labels := make([]string, len(d.drives.rows))
+	for i, r := range d.drives.rows {
+		if d.drives.renderedDetails {
+			labels[i] = driveLabel(r)
+		} else {
+			labels[i] = simpleDriveLabel(r)
+		}
+	}
+	return labels
+}
+func (d *dashWindow) refreshListWidths() {
+	d.setListWidth(driveListID, d.driveLabels())
+	d.setListWidth(resultsID, d.resultFiles)
+	d.setListWidth(versionListID, d.versionLabels())
 }

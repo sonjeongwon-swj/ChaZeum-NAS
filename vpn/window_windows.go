@@ -171,7 +171,16 @@ func dashboard(root string) error {
 	if e != nil {
 		return e
 	}
-	gui.NewProc("SetProcessDPIAware").Call()
+	if set := gui.NewProc("SetThreadDpiAwarenessContext"); set.Find() == nil {
+		previous, _, _ := set.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+		if previous != 0 {
+			defer set.Call(previous)
+		} else {
+			gui.NewProc("SetProcessDPIAware").Call()
+		}
+	} else {
+		gui.NewProc("SetProcessDPIAware").Call()
+	}
 	result, _, _ := ole.NewProc("CoInitializeEx").Call(0, 2)
 	if int32(result) >= 0 {
 		defer ole.NewProc("CoUninitialize").Call()
@@ -216,11 +225,16 @@ func dashboard(root string) error {
 	gui.NewProc("SystemParametersInfoW").Call(48, 0, uintptr(unsafe.Pointer(&area)), 0)
 	width, height := min(d.px(1080), int(area.Right-area.Left)), min(d.px(800), int(area.Bottom-area.Top))
 	x, y := int(area.Left)+(int(area.Right-area.Left)-width)/2, int(area.Top)+(int(area.Bottom-area.Top)-height)/2
-	h, _, err := winCreate.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide(title))), 0x00cf0000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, inst, 0)
+	h, _, err := winCreate.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide(title))), 0x00cf0000|0x00300000|0x02000000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, inst, 0)
 	if h == 0 {
 		return err
 	}
 	d.h = h
+	if get := gui.NewProc("GetDpiForWindow"); get.Find() == nil {
+		if current, _, _ := get.Call(h); current >= 72 {
+			d.dpi = int(current)
+		}
+	}
 	if e = d.setup(); e != nil {
 		gui.NewProc("DestroyWindow").Call(h)
 		return e
@@ -243,6 +257,9 @@ func dashboard(root string) error {
 		}
 		handled, _, _ := gui.NewProc("IsDialogMessageW").Call(h, uintptr(unsafe.Pointer(&msg)))
 		if handled != 0 {
+			if msg.ID == 0x100 && msg.W == 9 {
+				d.showFocusedControl()
+			}
 			continue
 		}
 		gui.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&msg)))

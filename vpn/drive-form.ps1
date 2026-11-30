@@ -6,13 +6,23 @@ $raid=$env:CZ_RECOVERY_PAGE -eq 'drive-raid-panel'
 $pinned=if(-not $raid){[string]$env:CZ_SELECTED_DISK}else{''}
 $form=New-Object Windows.Forms.Form
 $form.Text=if($raid){'차즘 NAS · RAID 쉽게 설정'}else{'차즘 NAS · 빈 디스크 처음 쓰기'}
-$form.AutoScaleMode='Dpi';$form.StartPosition='CenterScreen'
+$form.AutoScaleDimensions=New-Object Drawing.SizeF(96,96);$form.AutoScaleMode='Dpi';$form.StartPosition='CenterScreen'
 $form.Font=New-Object Drawing.Font('맑은 고딕',10)
 $form.BackColor=[Drawing.Color]::FromArgb(246,248,251)
-$form.ClientSize=New-Object Drawing.Size(760,557);$form.MinimumSize=New-Object Drawing.Size(665,565)
+$form.ClientSize=New-Object Drawing.Size(760,557);$form.MinimumSize=New-Object Drawing.Size(360,300)
 $panel=New-Object Windows.Forms.TableLayoutPanel
-$panel.Dock='Fill';$panel.Padding=New-Object Windows.Forms.Padding(24,17,24,14);$panel.ColumnCount=1;$panel.RowCount=0
-$form.Controls.Add($panel)
+$panel.Dock='None';$panel.Padding=New-Object Windows.Forms.Padding(24,17,24,14);$panel.ColumnCount=1;$panel.RowCount=0
+$viewport=New-Object Windows.Forms.Panel
+$viewport.Dock='Fill';$viewport.AutoScroll=$true
+$form.Controls.Add($viewport);$viewport.Controls.Add($panel)
+function ResizeContent {
+    $factor=[Math]::Max(1,$form.DeviceDpi/96.0)
+    $minW=[int][Math]::Ceiling(760*$factor);$minH=[int][Math]::Ceiling(557*$factor)
+    $avail=$viewport.ClientSize
+    $w=[Math]::Max($minW,$avail.Width);$h=[Math]::Max($minH,$avail.Height)
+    if($panel.Width -ne $w -or $panel.Height -ne $h){$panel.Size=New-Object Drawing.Size($w,$h)}
+}
+$viewport.add_SizeChanged({ResizeContent});$form.add_Shown({ResizeContent})
 function AddRow($control,$height,[bool]$grow=$false){
     $n=$panel.RowCount;$panel.RowCount=$n+1
     $unit=if($grow){'Percent'}else{'Absolute'}

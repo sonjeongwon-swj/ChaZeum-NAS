@@ -31,6 +31,8 @@ var serverPages = []featurePage{
 	{"raid", "RAID 재구축", "미러·패리티 풀의 고장 디스크를 교체하고 Windows 재구축 상태를 확인합니다.", "", ""},
 	{"shadows", "볼륨 스냅샷", "볼륨의 복원 시점을 만들고 이전 파일이나 폴더를 새 위치에 복원합니다.", "", ""},
 	{"drives", "연결된 디스크", "기존 디스크의 폴더를 공유하거나, 빈 디스크를 모아 고장에 대비할 수 있습니다.", "", ""},
+	{"system", "시스템 관리", "CPU·메모리와 네트워크 상태를 확인하거나 직접 고른 폴더의 파일을 분석합니다.", "", ""},
+	{"versions", "백업 파일 버전", "백업 당시의 파일 이름이나 상대 경로로 이전 버전을 찾아 원하는 폴더에 사본으로 복원합니다.", "", ""},
 }
 var clientPages = []featurePage{
 	{"files", "NAS에 연결", "서버 주소를 준비하세요. 외부에서 접속할 때는 먼저 기기를 등록하세요.", "", ""},
@@ -80,37 +82,53 @@ const (
 	driveDetailsID
 	driveUseHintID
 	driveProtectHintID
+	systemReportID
+	analyzeID
+	systemOutputID
+	versionPathID
+	versionListID
+	versionFindID
+	versionRestoreID
 )
 const doneMessage = 0x8000 + 21
 
 type workDone struct {
-	message        string
-	err            error
-	kind           string
-	preparedDrive  *driveRow
-	search         *searchReply
-	folder         string
-	reloadSettings bool
+	message                   string
+	err                       error
+	kind                      string
+	preparedDrive             *driveRow
+	search                    *searchReply
+	folder                    string
+	reloadSettings            bool
+	versions                  []library.FileVersion
+	versionQuery, versionRepo string
 }
 type dashWindow struct {
-	root                             string
-	store                            library.Store
-	h, instance, baseBrush, navBrush uintptr
-	fonts                            []uintptr
-	controls                         map[int]uintptr
-	back                             map[uintptr]int
-	pages                            []featurePage
-	selected, dpi                    int
-	cfg                              library.Configuration
-	complete                         chan workDone
-	busy                             bool
-	resultFolder                     string
-	resultSummary                    string
-	resultFiles                      []string
-	cardBottom                       int
-	drives                           driveView
-	chosenVolume, chosenPath         string
-	transientStatus                  bool
+	root                                              string
+	store                                             library.Store
+	h, instance, baseBrush, navBrush                  uintptr
+	fonts                                             []uintptr
+	controls                                          map[int]uintptr
+	back                                              map[uintptr]int
+	pages                                             []featurePage
+	selected, dpi                                     int
+	side, canvasW, canvasH, scrollX, scrollY, cardTop int
+	ready, layingOut                                  bool
+	wheel                                             [2]int
+	faces                                             map[int]int
+	versionRows                                       []library.FileVersion
+	versionRepo, versionQuery                         string
+	cancelAnalysis                                    context.CancelFunc
+	cfg                                               library.Configuration
+	complete                                          chan workDone
+	busy                                              bool
+	resultFolder                                      string
+	resultSummary                                     string
+	resultFiles                                       []string
+	cardBottom                                        int
+	drives                                            driveView
+	chosenVolume, chosenPath                          string
+	transientStatus                                   bool
 }
 
 func newDash(root string, st library.Store) *dashWindow {
@@ -120,9 +138,14 @@ func newDash(root string, st library.Store) *dashWindow {
 	}
 	selected := 0
 	if server() {
-		selected = len(pages) - 1
+		for i, p := range pages {
+			if p.ID == "drives" {
+				selected = i
+				break
+			}
+		}
 	}
-	return &dashWindow{root: root, store: st, selected: selected, drives: driveView{updates: make(chan driveResult, 1), space: make(chan string, 1)}, controls: map[int]uintptr{}, back: map[uintptr]int{}, pages: pages, complete: make(chan workDone, 1)}
+	return &dashWindow{root: root, store: st, selected: selected, drives: driveView{updates: make(chan driveResult, 1), space: make(chan string, 1)}, faces: map[int]int{}, controls: map[int]uintptr{}, back: map[uintptr]int{}, pages: pages, complete: make(chan workDone, 1)}
 }
 func (d *dashWindow) px(n int) int { return (n*d.dpi + 48) / 96 }
 func capacity(n uint64) string {
@@ -142,20 +165,24 @@ func (d *dashWindow) add(id int, class, title string, style, ex uintptr, whichFo
 	if h == 0 {
 		return e
 	}
+	if class == "BUTTON" && style&15 == 11 {
+		whichFont = 3
+	}
+	d.faces[id] = whichFont
 	d.controls[id] = h
 	d.back[h] = id
 	winSend.Call(h, 0x30, d.fonts[whichFont], 1)
 	return nil
 }
 func (d *dashWindow) setup() error {
-	d.fonts = []uintptr{font(d.px(16), 400), font(d.px(25), 700), font(d.px(32), 700), font(d.px(15), 600), font(d.px(14), 400)}
+	d.updateFonts()
 	type widget struct {
 		id        int
 		cls, name string
 		style, ex uintptr
 		f         int
 	}
-	items := []widget{{brandID, "STATIC", "차즘 NAS", 0, 0, 1}, {roleID, "STATIC", "", 0, 0, 3}, {disksID, "STATIC", diskText(), 0, 0, 4}, {pageID, "STATIC", "", 0, 0, 2}, {descriptionID, "STATIC", "", 0, 0, 0}, {folderLabel, "STATIC", "", 0, 0, 3}, {folderID, "EDIT", "", 0x10080, 0x200, 0}, {folderBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {peerLabel, "STATIC", "", 0, 0, 3}, {peerID, "EDIT", "", 0x10080, 0x200, 0}, {peerBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {extraLabel, "STATIC", "", 0, 0, 3}, {accountID, "EDIT", "", 0x10080, 0x200, 0}, {addressID, "COMBOBOX", "", 0x210003, 0, 0}, {toggleID, "BUTTON", "서비스 사용", 0x10003, 0, 3}, {applyID, "BUTTON", "설정 저장", 0x10001, 0, 3}, {runID, "BUTTON", "지금 실행", 0x10000, 0, 0}, {actionID, "BUTTON", "", 0x10000, 0, 0}, {snapshotID, "COMBOBOX", "", 0x210003, 0, 4}, {restoreID, "BUTTON", "선택 시점 복원", 0x10000, 0, 0}, {statusID, "STATIC", "", 0, 0, 4}, {helpID, "BUTTON", "사용 안내 (F1)", 0x10000, 0, 0}, {legacyID, "BUTTON", "", 0x10000, 0, 0}, {refreshID, "BUTTON", "새로 고침", 0x10000, 0, 0}}
+	items := []widget{{brandID, "STATIC", "차즘 NAS", 0, 0, 1}, {roleID, "STATIC", "", 0, 0, 3}, {disksID, "EDIT", diskText(), 0x214044, 0, 4}, {pageID, "STATIC", "", 0, 0, 2}, {descriptionID, "STATIC", "", 0, 0, 0}, {folderLabel, "STATIC", "", 0, 0, 3}, {folderID, "EDIT", "", 0x10080, 0x200, 0}, {folderBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {peerLabel, "STATIC", "", 0, 0, 3}, {peerID, "EDIT", "", 0x10080, 0x200, 0}, {peerBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {extraLabel, "STATIC", "", 0, 0, 3}, {accountID, "EDIT", "", 0x10080, 0x200, 0}, {addressID, "COMBOBOX", "", 0x210003, 0, 0}, {toggleID, "BUTTON", "서비스 사용", 0x10003, 0, 3}, {applyID, "BUTTON", "설정 저장", 0x10001, 0, 3}, {runID, "BUTTON", "지금 실행", 0x10000, 0, 0}, {actionID, "BUTTON", "", 0x10000, 0, 0}, {snapshotID, "COMBOBOX", "", 0x210003, 0, 4}, {restoreID, "BUTTON", "선택 시점 복원", 0x10000, 0, 0}, {statusID, "EDIT", "", 0x214044, 0, 4}, {helpID, "BUTTON", "사용 안내 (F1)", 0x10000, 0, 0}, {legacyID, "BUTTON", "", 0x10000, 0, 0}, {refreshID, "BUTTON", "새로 고침", 0x10000, 0, 0}}
 	for _, w := range items {
 		if w.cls == "BUTTON" && w.id != toggleID {
 			w.style = 0x1000b
@@ -174,7 +201,7 @@ func (d *dashWindow) setup() error {
 		{queryID, "EDIT", "", 0x10080, 0x200, 0},
 		{resultsID, "LISTBOX", "", 0x310101, 0x200, 0},
 		{openResultID, "BUTTON", "선택 문서 열기", 0x1000b, 0, 3},
-		{alertID, "STATIC", "", 0, 0, 4},
+		{alertID, "EDIT", "", 0x214044, 0, 4},
 		{connectHelpID, "STATIC", "같은 네트워크에서는 서버 주소로 바로 연결하세요. 밖에서는 ‘내 기기 등록’에서 승인 코드를 먼저 등록하세요.", 0, 0, 0},
 		{registerDeviceID, "BUTTON", "내 기기 등록", 0x1000b, 0, 3},
 		{driveListID, "LISTBOX", "", 0x310101, 0x200, 0},
@@ -185,6 +212,13 @@ func (d *dashWindow) setup() error {
 		{driveDetailsID, "BUTTON", "모든 장치 보기", 0x1000b, 0, 4},
 		{driveUseHintID, "STATIC", "기존 파일을 열고 폴더를 공유합니다.", 0, 0, 4},
 		{driveProtectHintID, "STATIC", "빈 디스크 2개 이상으로 시작합니다.", 0, 0, 4},
+		{systemReportID, "BUTTON", "서버 상태 확인", 0x1000b, 0, 3},
+		{analyzeID, "BUTTON", "폴더 사용량 분석", 0x1000b, 0, 3},
+		{systemOutputID, "EDIT", "", 0x214044, 0x200, 0},
+		{versionPathID, "EDIT", "", 0x10080, 0x200, 0},
+		{versionListID, "LISTBOX", "", 0x310101, 0x200, 0},
+		{versionFindID, "BUTTON", "버전 찾기", 0x1000b, 0, 3},
+		{versionRestoreID, "BUTTON", "선택한 파일 복원", 0x1000b, 0, 3},
 	} {
 		if e := d.add(w.id, w.cls, w.name, w.style, w.ex, w.f); e != nil {
 			return e
@@ -206,27 +240,21 @@ func (d *dashWindow) setup() error {
 			winSend.Call(d.controls[addressID], 0x143, 0, uintptr(unsafe.Pointer(wide(p.Addr().String()))))
 		}
 	}
+	d.ready = true
 	return d.reload()
 }
 func (d *dashWindow) place(id, x, y, w, h int) {
 	win := d.controls[id]
-	move(win, d.px(x), d.px(y), d.px(w), d.px(h))
+	move(win, d.px(x)-d.px(d.scrollX), d.px(y)-d.px(d.scrollY), d.px(w), d.px(h))
 	show(win, true)
 }
-func (d *dashWindow) layout() {
-	if len(d.controls) < len(d.pages)+24 {
-		return
-	}
-	var area rect
-	gui.NewProc("GetClientRect").Call(d.h, uintptr(unsafe.Pointer(&area)))
-	width := int(area.Right) * 96 / d.dpi
-	height := int(area.Bottom) * 96 / d.dpi
-	side := 212
+func (d *dashWindow) layoutContent(width, height int) {
+	side := d.side
 	x := side + 36
 	w := max(200, width-x-32)
 	p := d.pages[d.selected]
-	configurable := (server() && p.ID != "raid" && p.ID != "shadows" && p.ID != "drives") || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
-	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID, driveListID, driveOpenID, driveFolderID, driveTotalsID, driveUseID, driveDetailsID, driveUseHintID, driveProtectHintID} {
+	configurable := (server() && p.ID != "raid" && p.ID != "shadows" && p.ID != "drives" && p.ID != "system" && p.ID != "versions") || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
+	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID, driveListID, driveOpenID, driveFolderID, driveTotalsID, driveUseID, driveDetailsID, driveUseHintID, driveProtectHintID, systemReportID, analyzeID, systemOutputID, versionPathID, versionListID, versionFindID, versionRestoreID} {
 		show(d.controls[id], false)
 	}
 	d.place(brandID, 58, 21, 145, 38)
@@ -235,7 +263,11 @@ func (d *dashWindow) layout() {
 	for i := range d.pages {
 		position := i
 		if server() {
-			position = (i + 1) % len(d.pages)
+			if d.pages[i].ID == "drives" {
+				position = 0
+			} else if i < 11 {
+				position = i + 1
+			}
 		}
 		d.place(100+i, 12, 106+position*step, side-24, step-3)
 	}
@@ -243,15 +275,25 @@ func (d *dashWindow) layout() {
 	d.place(helpID, 12, height-46, side-24, 32)
 	d.place(pageID, x, 25, w-108, 44)
 	d.place(refreshID, x+w-94, 27, 94, 33)
-	d.place(descriptionID, x, 73, w, 49)
-	y := 133
+	title, summary := p.Name, p.Summary
+	if p.ID == "drives" && d.drives.plain {
+		title = "디스크 그대로 쓰기"
+		summary = "사용할 드라이브를 고르세요. 파일이 있는 디스크는 바로 열거나 공유할 폴더를 선택할 수 있습니다."
+	}
+	setChanged(d.controls[pageID], title)
+	setChanged(d.controls[descriptionID], summary)
+	descriptionHeight := d.captionHeight(descriptionID, w, 42)
+	d.place(descriptionID, x, 73, w, descriptionHeight)
+	y := max(133, 73+descriptionHeight+15)
+	d.cardTop = y - 13
 	if configurable {
 		if !(server() && p.ID == "files") {
 			d.place(toggleID, x, y, 186, 31)
 			y += 37
 		}
-		d.place(folderLabel, x, y, w, 23)
-		y += 25
+		captionH := d.captionHeight(folderLabel, w, 23)
+		d.place(folderLabel, x, y, w, captionH)
+		y += captionH + 2
 		fieldHeight := 33
 		field := folderID
 		if p.ID == "health" {
@@ -262,15 +304,17 @@ func (d *dashWindow) layout() {
 		d.place(folderBrowse, x+w-96, y, 96, 33)
 		y += fieldHeight + 12
 		if p.Peer != "" {
-			d.place(peerLabel, x, y, w, 23)
-			y += 25
+			captionH := d.captionHeight(peerLabel, w, 23)
+			d.place(peerLabel, x, y, w, captionH)
+			y += captionH + 2
 			d.place(peerID, x, y, w-100, 33)
 			d.place(peerBrowse, x+w-92, y, 92, 33)
 			y += 46
 		}
 		if server() && p.ID != "vpn" && p.ID != "verify" {
-			d.place(extraLabel, x, y, w, 23)
-			y += 25
+			captionH := d.captionHeight(extraLabel, w, 23)
+			d.place(extraLabel, x, y, w, captionH)
+			y += captionH + 2
 			if p.ID == "media" {
 				d.place(addressID, x, y, w, 190)
 			} else {
@@ -308,6 +352,27 @@ func (d *dashWindow) layout() {
 			y += 39
 			enable(d.controls[openResultID], len(d.resultFiles) > 0)
 		}
+	} else if p.ID == "system" {
+		first := d.fittedButton(systemReportID, 140)
+		d.place(systemReportID, x, y, first, 38)
+		d.place(analyzeID, x+first+12, y, d.fittedButton(analyzeID, 155), 38)
+		y += 50
+		h := max(120, height-y-136)
+		d.place(systemOutputID, x, y, w, h)
+		y += h + 10
+	} else if p.ID == "versions" {
+		setChanged(d.controls[folderLabel], "백업 당시의 파일 이름 또는 상대 경로")
+		d.place(folderLabel, x, y, w, 25)
+		y += 29
+		bw := d.fittedButton(versionFindID, 112)
+		d.place(versionPathID, x, y, w-bw-10, 34)
+		d.place(versionFindID, x+w-bw, y, bw, 34)
+		y += 45
+		h := max(100, min(250, height-y-165))
+		d.place(versionListID, x, y, w, h)
+		y += h + 10
+		d.place(versionRestoreID, x, y, d.fittedButton(versionRestoreID, 165), 36)
+		y += 46
 	} else if p.ID == "drives" {
 		y = d.layoutDrives(x, y, w, height)
 	} else {
@@ -320,15 +385,25 @@ func (d *dashWindow) layout() {
 		y += 58
 	}
 	d.cardBottom = y
-	sh := max(40, min(134, height-y-65))
-	d.place(statusID, x, y+9, w, sh)
+	hasAlert := server() && p.ID != "health" && p.ID != "verify" && winText(d.controls[alertID]) != ""
+	foot := 12
+	if p.ID != "drives" {
+		foot += 44
+	}
+	if hasAlert {
+		foot += 48
+	}
+	sh := max(40, min(109, height-y-foot-12))
+	d.place(statusID, x, y+6, w, sh)
+	fy := max(y+sh+12, height-foot)
+	if hasAlert {
+		d.place(alertID, x, fy, w, 44)
+		fy += 48
+	}
 	if p.ID == "drives" {
 		show(d.controls[disksID], false)
 	} else {
-		d.place(disksID, x, max(y+sh+12, height-32), w, 25)
-	}
-	if server() && p.ID != "health" && p.ID != "verify" {
-		d.place(alertID, side+25, height-57, width-side-44, 22)
+		d.place(disksID, x, fy, w, 40)
 	}
 	d.lockControls()
 }
@@ -341,8 +416,13 @@ func (d *dashWindow) lockControls() {
 	}
 	enable(d.controls[openResultID], !d.busy && len(d.resultFiles) > 0)
 	d.driveButtons()
+	for _, id := range []int{systemReportID, versionFindID, versionPathID, versionListID} {
+		enable(d.controls[id], !d.busy)
+	}
+	enable(d.controls[analyzeID], !d.busy || d.cancelAnalysis != nil)
+	enable(d.controls[versionRestoreID], !d.busy && len(d.versionRows) > 0)
 }
-func (d *dashWindow) setStatus(s string) { setText(d.controls[statusID], s) }
+func (d *dashWindow) setStatus(s string) { setChanged(d.controls[statusID], s) }
 func (d *dashWindow) reload() error {
 	cfg, e := d.store.Load()
 	if e != nil {
@@ -471,13 +551,28 @@ func (d *dashWindow) status() {
 				}
 			}
 		}
-		setText(d.controls[alertID], strings.Join(alerts, "  /  "))
+		newAlert := strings.Join(alerts, "  /  ")
+		oldAlert := winText(d.controls[alertID])
+		if newAlert != oldAlert {
+			setText(d.controls[alertID], newAlert)
+			if (newAlert == "") != (oldAlert == "") {
+				d.layout()
+			}
+		}
 	}
 	if d.busy || d.transientStatus {
 		return
 	}
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
+	if p.ID == "system" {
+		d.setStatus("서버 상태나 분석 결과를 선택해 복사할 수 있습니다.")
+		return
+	}
+	if p.ID == "versions" {
+		d.setStatus("백업 서버에 지정한 보관 폴더에서 파일을 찾습니다.")
+		return
+	}
 	if p.ID == "drives" {
 		d.setStatus(d.driveHint())
 		return
@@ -547,18 +642,27 @@ func (d *dashWindow) notifyError(e error) {
 func (d *dashWindow) click(id int) {
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
+	if d.busy && id == analyzeID && d.cancelAnalysis != nil {
+		d.cancelAnalysis()
+		return
+	}
 	if d.busy && id != helpID {
 		return
 	}
 	switch {
 	case id >= 100 && id < 100+len(d.pages):
 		d.selected = id - 100
+		d.scrollX, d.scrollY = 0, 0
 		if d.pages[d.selected].ID == "drives" {
 			d.drives.plain = false
 			d.renderDriveRows()
 		}
 		d.notifyError(d.reload())
 		return
+	case p.ID == "system" && (id == systemReportID || id == analyzeID):
+		d.systemAction(id)
+	case p.ID == "versions" && (id == versionFindID || id == versionRestoreID):
+		d.versionAction(id)
 	case id == folderBrowse || id == peerBrowse:
 		target := folderID
 		title := p.Folder
@@ -705,6 +809,43 @@ func (d *dashWindow) click(id int) {
 }
 func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 	switch msg {
+	case 0x2e0:
+		dpi := int(w & 0xffff)
+		if dpi >= 48 && dpi <= 768 && dpi != d.dpi {
+			d.dpi = dpi
+			d.updateFonts()
+			d.refreshListWidths()
+			if l != 0 {
+				r := (*rect)(unsafe.Pointer(l))
+				gui.NewProc("SetWindowPos").Call(d.h, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x14)
+			}
+			d.layout()
+		}
+		return 0, true
+	case 0x114, 0x115:
+		if l == 0 {
+			d.scroll(int(msg-0x114), int(w&0xffff))
+			return 0, true
+		}
+	case 0x20a, 0x20e:
+		axis := 1
+		if msg == 0x20e || w&4 != 0 {
+			axis = 0
+		}
+		delta := int(int16(w >> 16))
+		if msg == 0x20e {
+			delta = -delta
+		}
+		d.wheel[axis] += delta
+		for d.wheel[axis] >= 120 {
+			d.scroll(axis, 0)
+			d.wheel[axis] -= 120
+		}
+		for d.wheel[axis] <= -120 {
+			d.scroll(axis, 1)
+			d.wheel[axis] += 120
+		}
+		return 0, true
 	case 5:
 		if d.h != 0 {
 			d.layout()
@@ -770,10 +911,29 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			return 0, true
 		}
 		d.busy = false
+		if d.cancelAnalysis != nil {
+			d.cancelAnalysis()
+			d.cancelAnalysis = nil
+			setText(d.controls[analyzeID], "폴더 사용량 분석")
+		}
 		d.lockControls()
 		// Keep typed settings and the real error visible when an operation fails.
 		if r.err != nil {
 			d.notifyError(r.err)
+			return 0, true
+		}
+		if r.kind == "system" {
+			setText(d.controls[systemOutputID], r.message)
+			d.setStatus("확인 완료")
+			return 0, true
+		}
+		if r.kind == "versions-restored" {
+			d.transientStatus = true
+			d.setStatus(r.message)
+			return 0, true
+		}
+		if r.kind == "versions" {
+			d.showVersions(r)
 			return 0, true
 		}
 		if r.kind == "drive-setup" {
@@ -803,6 +963,7 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			for _, n := range d.resultFiles {
 				winSend.Call(box, 0x180, 0, uintptr(unsafe.Pointer(wide(n))))
 			}
+			d.setListWidth(resultsID, d.resultFiles)
 			if len(d.resultFiles) > 0 {
 				winSend.Call(box, 0x186, 0, 0)
 			}
@@ -813,11 +974,15 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			d.setStatus(r.message)
 		}
 		return 0, true
-	case 0x135, 0x138:
+	case 0x133, 0x135, 0x138:
 		id := d.back[l]
 		color, bg, brush := ink, paper, d.baseBrush
 		if id == brandID || id == roleID {
 			color, bg, brush = rgb(246, 249, 252), nav, d.navBrush
+		}
+		if id == systemOutputID || msg == 0x133 {
+			bg = white
+			brush = stockWhite()
 		}
 		if id == alertID {
 			color = rgb(146, 50, 24)
@@ -837,7 +1002,12 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		dc, _, _ := gui.NewProc("BeginPaint").Call(d.h, uintptr(unsafe.Pointer(&data)))
 		var r rect
 		gui.NewProc("GetClientRect").Call(d.h, uintptr(unsafe.Pointer(&r)))
+		saved, _, _ := gdi.NewProc("SaveDC").Call(dc)
+		gdi.NewProc("SetViewportOrgEx").Call(dc, uintptr(-d.px(d.scrollX)), uintptr(-d.px(d.scrollY)), 0)
+		r.Right = int32(d.px(d.canvasW))
+		r.Bottom = int32(d.px(d.canvasH))
 		d.paintPanels(dc, r)
+		gdi.NewProc("RestoreDC").Call(dc, saved)
 		gui.NewProc("EndPaint").Call(d.h, uintptr(unsafe.Pointer(&data)))
 		return 0, true
 	case 0x2b:

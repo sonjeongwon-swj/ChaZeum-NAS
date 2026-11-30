@@ -44,7 +44,7 @@ func rounded(dc uintptr, r rect, bg, edge uintptr, radius int) {
 func (d *dashWindow) paintPanels(dc uintptr, area rect) {
 	gui.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&area)), d.baseBrush)
 	left := area
-	left.Right = int32(d.px(212))
+	left.Right = int32(d.px(d.side))
 	gui.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&left)), d.navBrush)
 	// The three polygons and their proportions come from brand/symbol.svg.
 	for i, coords := range [][]point{{{265, 120}, {755, 120}, {755, 230}, {385, 230}, {385, 575}, {265, 640}}, {{795, 350}, {915, 290}, {915, 830}, {555, 830}, {555, 720}, {795, 720}}, {{65, 830}, {405, 830}, {755, 490}, {755, 465}}} {
@@ -66,9 +66,9 @@ func (d *dashWindow) paintPanels(dc uintptr, area rect) {
 		gdi.NewProc("DeleteObject").Call(b)
 	}
 	border := rgb(218, 225, 235)
-	fill(dc, rect{int32(d.px(19)), int32(d.px(94)), int32(d.px(193)), int32(d.px(95))}, rgb(59, 78, 98))
-	fill(dc, rect{int32(d.px(248)), int32(d.px(19)), int32(d.px(278)), int32(d.px(22))}, orange)
-	card := rect{int32(d.px(230)), int32(d.px(120)), area.Right - int32(d.px(16)), int32(d.px(d.cardBottom + 1))}
+	fill(dc, rect{int32(d.px(19)), int32(d.px(94)), int32(d.px(d.side - 19)), int32(d.px(95))}, rgb(59, 78, 98))
+	fill(dc, rect{int32(d.px(d.side + 36)), int32(d.px(19)), int32(d.px(d.side + 66)), int32(d.px(22))}, orange)
+	card := rect{int32(d.px(d.side + 18)), int32(d.px(d.cardTop)), area.Right - int32(d.px(16)), int32(d.px(d.cardBottom + 1))}
 	shadow := rect{card.Left, card.Top + int32(d.px(3)), card.Right, card.Bottom + int32(d.px(3))}
 	rounded(dc, shadow, rgb(231, 236, 243), rgb(231, 236, 243), d.px(20))
 	rounded(dc, card, white, border, d.px(20))
@@ -129,7 +129,7 @@ func (d *dashWindow) drawButton(param uintptr) bool {
 	gdi.NewProc("SetTextColor").Call(item.DC, fg)
 	gdi.NewProc("SetBkMode").Call(item.DC, 1)
 	label := winText(item.Window)
-	gui.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(wide(label))), uintptr(len(utf16.Encode([]rune(label)))), uintptr(unsafe.Pointer(&box)), align|4|0x20|0x8000|0x800)
+	gui.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(wide(label))), uintptr(len(utf16.Encode([]rune(label)))), uintptr(unsafe.Pointer(&box)), align|4|0x20|0x800)
 	gdi.NewProc("SelectObject").Call(item.DC, old)
 	if item.State&0x10 != 0 && item.State&0x200 == 0 {
 		r := item.Bounds

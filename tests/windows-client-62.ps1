@@ -11,12 +11,12 @@ function Wait-UI([scriptblock]$condition){
     [ChaZeumTestDialogs]::VisibleText() | ForEach-Object {Write-Host $_}
     throw 'Client UI condition timed out'
 }
-$setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.4.0.1.exe').Path
+$setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.4.0.2.exe').Path
 $expected=Get-Content -LiteralPath 'candidate/SHA256SUMS-unsigned.txt' | Where-Object {$_.EndsWith([IO.Path]::GetFileName($setup))}
 if(($expected -split '\s+')[0] -ne (Get-FileHash -LiteralPath $setup).Hash){throw 'Candidate digest mismatch'}
 $process=Start-Process -FilePath $setup -PassThru
 $w=Wait-UI {
-    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.4.0.1 통합 설치')
+    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.4.0.2 통합 설치')
     if([CzWindow]::IsWindowVisible($h)){
         [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($h,[ref]$owner)
         if($owner -eq $process.Id){$h}
@@ -41,4 +41,6 @@ if([CzWindow]::GetDlgItem($ui,109) -ne [IntPtr]::Zero -or [CzWindow]::GetDlgItem
 $null=Wait-UI {[CzWindow]::Read($ui,4) -eq '문서 검색'}
 if([CzWindow]::Read($ui,8) -ne ''){throw 'Client preselected a search share'}
 Save-Window $ui 'client-search'
+. "$PSScriptRoot/windows-readable.ps1"
+Test-ReadableDashboard $ui $false @(96,120,144,192)|ConvertTo-Json -Depth 4|Set-Content 'client-layout-results.json' -Encoding utf8
 'PASS - same installer, client-only Windows service and native search page' | Set-Content 'client-results.txt'

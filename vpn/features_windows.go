@@ -405,6 +405,9 @@ func clientWatch(root string) error {
 	return nil
 }
 func restoreSelection(st library.Store, id, target string) (string, error) {
+	return restoreFromBackup(st, id, target, "", "")
+}
+func restoreFromBackup(st library.Store, id, target, name, expectedRepo string) (string, error) {
 	if !server() {
 		return "", errors.New("복원은 서버 창에서 실행하세요.")
 	}
@@ -431,6 +434,12 @@ func restoreSelection(st library.Store, id, target string) (string, error) {
 	}
 	if library.Overlaps(target, f.Peer) {
 		return "", errors.New("백업 원본과 다른 복원 위치를 선택하세요.")
+	}
+	if name != "" {
+		if !strings.EqualFold(filepath.Clean(f.Folder), filepath.Clean(expectedRepo)) {
+			return "", errors.New("백업 보관 위치가 바뀌었습니다. 버전을 다시 찾으세요.")
+		}
+		return library.RestoreFile(f.Folder, id, target, name)
 	}
 	return library.Restore(f.Folder, id, target)
 }
@@ -491,6 +500,46 @@ func libraryCLI(root string, args []string) error {
 			return e
 		}
 		return enc.Encode(status)
+	case "system-report":
+		if len(args) != 1 || !server() {
+			break
+		}
+		v, err := systemReport(context.Background())
+		if err != nil {
+			return err
+		}
+		return enc.Encode(v)
+	case "analyze-folder":
+		if len(args) != 2 || !server() {
+			break
+		}
+		v, err := library.AnalyzeFolder(context.Background(), args[1])
+		if err != nil {
+			return err
+		}
+		return enc.Encode(v)
+	case "file-versions":
+		if len(args) != 2 || !server() {
+			break
+		}
+		cfg, err := st.Load()
+		if err != nil {
+			return err
+		}
+		v, err := library.FileVersions(cfg.Features["backup"].Folder, args[1])
+		if err != nil {
+			return err
+		}
+		return enc.Encode(v)
+	case "restore-file":
+		if len(args) != 5 || !server() {
+			break
+		}
+		p, err := restoreFromBackup(st, args[1], args[2], args[3], args[4])
+		if err != nil {
+			return err
+		}
+		return enc.Encode(p)
 	case "snapshots":
 		cfg, e := st.Load()
 		if e != nil {

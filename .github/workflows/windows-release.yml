@@ -1,8 +1,8 @@
-name: Verify ChaZeum NAS 6.4.0.1
+name: Verify ChaZeum NAS 6.4.0.2
 on:
   push:
     branches:
-      - upgrade/6.4.0.1
+      - upgrade/6.4.0.2
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
           echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  /tmp/chazeum-go.tar.gz' | sha256sum -c -
           tar -xzf /tmp/chazeum-go.tar.gz -C /opt
           echo /opt/go/bin >> "$GITHUB_PATH"
-      - name: Run ten functional rounds, including monitored storage, restore verification and document formats
+      - name: Run twenty functional rounds, including monitored storage, restore verification and document formats
         run: |
           set -eu
           python3 -m venv /tmp/chazeum-smb-test
@@ -36,7 +36,7 @@ jobs:
           export PATH=/tmp/chazeum-smb-test/bin:$PATH
           (cd vpn && go mod download && go mod verify)
           (cd vpn && go test -c -tags smblive -o /tmp/chazeum-smb-integration .)
-          for round in $(seq 1 10); do
+          for round in $(seq 1 20); do
             echo "Starting integration round $round"
             (cd vpn && go test -count=1 -v ./...)
             setpriv --reuid=nobody --regid=nogroup --clear-groups env PATH=/tmp/chazeum-smb-test/bin:/usr/bin:/bin /tmp/chazeum-smb-test/bin/python tests/live_smb.py --test-binary /tmp/chazeum-smb-integration
@@ -58,7 +58,7 @@ jobs:
       - name: Store the unsigned CI candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ChaZeum-NAS-6.4.0.1-unsigned-QA
+          name: ChaZeum-NAS-6.4.0.2-unsigned-QA
           path: candidate/
           if-no-files-found: error
           retention-days: 30
@@ -98,6 +98,15 @@ jobs:
           path: baseline63
           github-token: ${{ github.token }}
           run-id: 46417707390
+      - name: Retrieve the previous disk setup and dashboard baseline
+        id: old641
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        continue-on-error: true
+        with:
+          name: ChaZeum-NAS-6.4.0.1-unsigned-QA
+          path: baseline641
+          github-token: ${{ github.token }}
+          run-id: 46436534677
       - name: Retrieve the verified 6.4.0.0 disk management baseline
         id: old64
         continue-on-error: true
@@ -108,8 +117,9 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 46426386402
       - name: Rebuild any expired migration fixture from its original commit
-        if: steps.old.outcome != 'success' || steps.old62.outcome != 'success' || steps.old621.outcome != 'success' || steps.old63.outcome != 'success' || steps.old64.outcome != 'success'
+        if: steps.old.outcome != 'success' || steps.old62.outcome != 'success' || steps.old621.outcome != 'success' || steps.old63.outcome != 'success' || steps.old641.outcome != 'success' || steps.old64.outcome != 'success'
         env:
+          OLD641: ${{ steps.old641.outcome }}
           OLD64: ${{ steps.old64.outcome }}
           OLD63: ${{ steps.old63.outcome }}
           OLD61: ${{ steps.old.outcome }}
@@ -127,6 +137,7 @@ jobs:
             done
             python3 -B "$dir/a/tools/check_candidate.py" "$dir/a" "$dir/b" "$2"
           }
+          if [ "$OLD641" != success ]; then rebuild 6579a6464b37d725aeaf3e2f9c20624f62cfbe09 baseline641; fi
           if [ "$OLD64" != success ]; then rebuild 67aa29d5390929215d28e182261b79a3c23bd29e baseline64; fi
           if [ "$OLD63" != success ]; then rebuild 0bd074b7285c06aeff49bc1f18d8f5c7dbfcc169 baseline63; fi
           if [ "$OLD61" != success ]; then rebuild 657da6798539b699df00e76e3879296c28e2f562 baseline; fi
@@ -140,6 +151,8 @@ jobs:
           echo '8191f2350d8cfd6c48bc937cd5a33655729ff856a3ecc8be87e62491f1f172e7  baseline621/Chazeum-NAS_Setup_6.2.0.1.exe' | sha256sum -c -
           echo '8965f8d7b0bf9ecb3158a72436412d29c53f4130f782017c78d110c1711a8ed9  baseline63/Chazeum-NAS_Setup_6.3.0.0.exe' | sha256sum -c -
           echo '462ef594126a92eee58b5d03aab563d58c845580960f89f444de6888982a4ff6  baseline64/Chazeum-NAS_Setup_6.4.0.0.exe' | sha256sum -c -
+          echo '3afaf819ab9b89e14eb24c95668e38cc66328dd0e0b73a97dfa766aafe860869  baseline641/Chazeum-NAS_Setup_6.4.0.1.exe' | sha256sum -c -
+          cp baseline641/Chazeum-NAS_Setup_6.4.0.1.exe baseline/
           cp baseline64/Chazeum-NAS_Setup_6.4.0.0.exe baseline/
           cp baseline63/Chazeum-NAS_Setup_6.3.0.0.exe baseline/
           cp baseline621/Chazeum-NAS_Setup_6.2.0.1.exe baseline/
@@ -155,9 +168,9 @@ jobs:
     runs-on: windows-2025
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 10
       matrix:
-        round: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        round: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     env:
       CZ_TEST_ROUND: ${{ matrix.round }}
     timeout-minutes: 30
@@ -167,7 +180,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ChaZeum-NAS-6.4.0.1-unsigned-QA
+          name: ChaZeum-NAS-6.4.0.2-unsigned-QA
           path: candidate
       - name: Test server role, new features, access rights and reinstall on a fresh Windows VM
         shell: pwsh
@@ -179,11 +192,13 @@ jobs:
         run: ./tests/windows-recovery.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ChaZeum-NAS-6.4.0.1-Windows-round-${{ matrix.round }}
+          name: ChaZeum-NAS-6.4.0.2-Windows-round-${{ matrix.round }}
           path: |
             recovery-results.json
             drive-results.json
             easy-storage-results.json
+            management-results.json
+            layout-results.json
             windows-results.txt
             hostname-results.txt
             screenshots/*.png
@@ -199,7 +214,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ChaZeum-NAS-6.4.0.1-unsigned-QA
+          name: ChaZeum-NAS-6.4.0.2-unsigned-QA
           path: candidate
       - name: Select only the client from the same installer
         shell: pwsh
@@ -208,11 +223,12 @@ jobs:
           Invoke-WithLongDnsName { ./tests/windows-client-62.ps1 }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ChaZeum-NAS-6.4.0.1-client
+          name: ChaZeum-NAS-6.4.0.2-client
           path: |
             client-results.txt
             hostname-results.txt
             screenshots/client-search.png
+            client-layout-results.json
           if-no-files-found: error
 
   migration:
@@ -222,7 +238,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        previous: ['6.1.0.0', '6.2.0.0', '6.2.0.1', '6.3.0.0', '6.4.0.0']
+        previous: ['6.1.0.0', '6.2.0.0', '6.2.0.1', '6.3.0.0', '6.4.0.0', '6.4.0.1']
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -233,13 +249,13 @@ jobs:
           path: baseline
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ChaZeum-NAS-6.4.0.1-unsigned-QA
+          name: ChaZeum-NAS-6.4.0.2-unsigned-QA
           path: candidate
       - name: Upgrade the actual previous server with its saved settings and files
         shell: pwsh
         run: ./tests/windows-migrate-62.ps1 -Previous '${{ matrix.previous }}'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ChaZeum-NAS-6.4.0.1-migration-${{ matrix.previous }}
+          name: ChaZeum-NAS-6.4.0.2-migration-${{ matrix.previous }}
           path: migration-results.txt
           if-no-files-found: error
