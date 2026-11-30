@@ -104,6 +104,7 @@ $healthy=Await-State {
     $v=$pool|Get-VirtualDisk
     if($v.HealthStatus -eq 'Healthy' -and (@($v.OperationalStatus) -join ',') -eq 'OK'){return $v}
 } 'a healthy redundant volume with completed storage repair' 300
+if((Recovery $request).state -ne 'Repairing'){throw 'Resuming the same repair lost the persistent operation'}
 $request.action='raid-finish'
 $done=Recovery $request
 if($done.state -ne 'Complete' -or (Recovery $request).state -ne 'Complete'){throw 'Rebuild did not persist an idempotent completion'}

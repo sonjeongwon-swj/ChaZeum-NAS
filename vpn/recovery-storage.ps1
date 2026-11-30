@@ -71,6 +71,28 @@ function PoolList {
     $jobs=@(Get-StorageJob | ForEach-Object { [ordered]@{name=$_.Name; state=[string]$_.JobState; percent=$_.PercentComplete} })
     [ordered]@{pools=$rows; candidates=$candidates; jobs=$jobs}
 }
+function WaitReplacement($pool, [string]$id) {
+    $until=[datetime]::UtcNow.AddSeconds(25)
+    do {
+        $disks=@($pool|Get-PhysicalDisk|Where-Object UniqueId -eq $id)
+        if ($disks.Count -eq 1 -and [int]$disks[0].CimInstanceProperties['HealthStatus'].Value -eq 0 -and 2 -in $disks[0].CimInstanceProperties['OperationalStatus'].Value) {return}
+        Start-Sleep -Milliseconds 700
+    } while([datetime]::UtcNow -lt $until)
+    throw '교체 디스크가 풀에 준비될 때까지 기다린 후 같은 작업을 재개하세요.'
+}
+function RequestRepair($pool, $selected) {
+    # Windows can expose the new membership before its extents are allocatable.
+    # Re-read this exact virtual disk, including repairs already started by Windows.
+    $until=[datetime]::UtcNow.AddSeconds(45)
+    do {
+        $vd=Exactly @($pool|Get-VirtualDisk|Where-Object UniqueId -eq $selected.UniqueId) '이 풀에서 복구할 볼륨을 확인할 수 없습니다.'
+        $ops=@($vd.CimInstanceProperties['OperationalStatus'].Value)
+        if ([int]$vd.CimInstanceProperties['HealthStatus'].Value -eq 0 -and $ops.Count -eq 1 -and $ops[0] -eq 2) {return}
+        try {$vd|Repair-VirtualDisk -ErrorAction Stop;return} catch {$reason=$_.Exception.Message}
+        Start-Sleep -Seconds 3
+    } while([datetime]::UtcNow -lt $until)
+    throw ("재구축 요청을 완료하지 못했습니다. 풀의 남은 용량과 교체 디스크를 확인하고 같은 작업을 재개하세요. Windows: "+$reason)
+}
 function Rebuild([bool]$finish) {
     if (-not $r.pool -or -not $r.failed -or -not $r.spare -or $r.failed -eq $r.spare) {throw '저장소 풀, 고장 디스크, 서로 다른 교체 디스크를 직접 선택하세요.'}
     $pool=Exactly @(Pools | Where-Object UniqueId -eq $r.pool) '선택한 로컬 저장소 풀이 없습니다.'
@@ -114,8 +136,9 @@ function Rebuild([bool]$finish) {
         }
         $pool | Add-PhysicalDisk -PhysicalDisks $spare
     }
+    WaitReplacement $pool $r.spare
     if ([int]$broken.CimInstanceProperties['Usage'].Value -ne 4) { $broken | Set-PhysicalDisk -Usage Retired }
-    foreach($vd in $vols) { $vd | Repair-VirtualDisk }
+    foreach($vd in $vols) { RequestRepair $pool $vd }
     $plan.state='Repairing'
     SavePlan $plan
     return $plan
