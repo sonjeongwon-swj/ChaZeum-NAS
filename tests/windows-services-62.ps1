@@ -107,7 +107,7 @@ $summary=@()
     }
     # Select a real page, edit a real folder/account and save using its native dashboard controls.
     [CzWindow]::Click($win,100)
-    $null=Wait-For {[CzWindow]::Read($win,4) -eq '파일 서버'} 'file page'
+    $null=Wait-For {[CzWindow]::Read($win,4) -eq '폴더 공유'} 'file page'
     [CzWindow]::Set($win,8,(Join-Path $roundPath 'files'));[CzWindow]::Set($win,14,$admin)
     $check=[CzWindow]::Item($win,6)
     $null=[CzWindow]::Send($check,0xf1,[IntPtr]1,[IntPtr]::Zero)
