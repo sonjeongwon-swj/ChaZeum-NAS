@@ -97,8 +97,8 @@ function Test-EasyRaid {
     if($boxes.Count -ne 1 -or !$button){throw 'Missing main setup controls'}
     $box=$boxes[0]
     $null=Await-State {[CzWindow]::Send($box,0x18b,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -eq $eligible.Count} 'eligible disks only in the RAID picker' 50
-    $combo=@([CzRecoveryUI]::Controls($form,'COMBOBOX'))[0]
-    if([CzWindow]::IsWindowVisible($combo) -or [CzWindow]::IsWindowEnabled($button)){throw 'Setup chose disks or opened advanced settings on its own'}
+    $visibleModes=@([CzRecoveryUI]::Controls($form,'COMBOBOX')|Where-Object {[CzWindow]::IsWindowVisible($_)})
+    if($visibleModes.Count -or [CzWindow]::IsWindowEnabled($button)){throw 'Setup chose disks or opened advanced settings on its own'}
     for($i=0;$i -lt $ids.Count;$i++){
         $index=[array]::IndexOf([object[]]$eligible.id,$ids[$i])
         if($index -lt 0){throw 'Selected fixture was absent from inventory'}
@@ -112,7 +112,9 @@ function Test-EasyRaid {
     $null=Await-State {$preview=Shown-Text $form 'STATIC';[CzWindow]::IsWindowEnabled($button) -and $preview.Contains($modeName) -and $preview.Contains($expectedText) -and $preview.Contains('디스크 1개 고장 보호')} 'capacity and one-drive protection before applying'
     if($n -eq 1){
         [CzRecoveryUI]::Button($form,'세부 설정')
-        $null=Await-State {[CzWindow]::IsWindowVisible($combo)} 'advanced options opened explicitly'
+        $combo=Await-State {
+            [CzRecoveryUI]::Controls($form,'COMBOBOX')|Where-Object {[CzWindow]::IsWindowVisible($_)}|Select-Object -First 1
+        } 'advanced options opened explicitly'
         if(![CzRecoveryUI]::SelectText($combo,'패리티')){throw 'Manual parity option missing'}
         $null=Await-State {![CzWindow]::IsWindowEnabled($button)} 'insufficient disks for manual parity'
         if(![CzRecoveryUI]::SelectText($combo,'자동 추천')){throw 'Cannot return to automatic choice'}
