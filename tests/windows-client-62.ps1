@@ -42,5 +42,5 @@ $null=Wait-UI {[CzWindow]::Read($ui,4) -eq '문서 검색'}
 if([CzWindow]::Read($ui,8) -ne ''){throw 'Client preselected a search share'}
 Save-Window $ui 'client-search'
 . "$PSScriptRoot/windows-readable.ps1"
-Test-ReadableDashboard $ui $false @(96,120,144,192)|ConvertTo-Json -Depth 4|Set-Content 'client-layout-results.json' -Encoding utf8
+Test-ReadableDashboard $ui $false @()|ConvertTo-Json -Depth 4|Set-Content 'client-layout-results.json' -Encoding utf8
 'PASS - same installer, client-only Windows service and native search page' | Set-Content 'client-results.txt'

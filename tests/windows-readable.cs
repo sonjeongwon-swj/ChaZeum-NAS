@@ -26,7 +26,6 @@ public static class CzReadable {
     public static int DPI(IntPtr window){return (int)GetDpiForWindow(window);}
     public static Rect Bounds(IntPtr h){var prev=SetThreadDpiAwarenessContext((IntPtr)(-4));try{Rect r;GetWindowRect(h,out r);return r;}finally{SetThreadDpiAwarenessContext(prev);}}
     public static void Resize(IntPtr h,int w,int height){var prev=SetThreadDpiAwarenessContext((IntPtr)(-4));try{if(!SetWindowPos(h,IntPtr.Zero,0,0,w,height,0x16))throw new Win32Exception();}finally{SetThreadDpiAwarenessContext(prev);}}
-    public static void Scale(IntPtr h,int dpi){Send(h,0x2e0,(IntPtr)(dpi|(dpi<<16)),IntPtr.Zero);}
     public static bool Scrolls(IntPtr h,int axis){var s=new ScrollInfo();s.size=(uint)Marshal.SizeOf(s);s.mask=3;GetScrollInfo(h,axis,ref s);return s.page>0 && s.max-s.min+1>s.page;}
     public static void Edges(IntPtr h,int axis){var msg=0x114+axis;Send(h,msg,(IntPtr)7,IntPtr.Zero);var s=new ScrollInfo();s.size=(uint)Marshal.SizeOf(s);s.mask=7;GetScrollInfo(h,axis,ref s);if(s.pos!=s.max-(int)s.page+1)throw new Exception("Last scroll position unreachable");Send(h,msg,(IntPtr)6,IntPtr.Zero);}
     public static int Fits(IntPtr parent,int id,int dpi,bool withState){

@@ -6,8 +6,17 @@ function Select-TestFolder($board,$path){
     $edit=Wait-For {[CzRecoveryUI]::Controls($picker,'Edit')|Where-Object {[CzWindow]::IsWindowVisible($_)}|Select-Object -First 1} 'editable folder path'
     [CzRecoveryUI]::Set($edit,$path);[CzWindow]::Click($picker,1)
 }
-$node=Library @('system-report')
-if($node.HostName -ne [Environment]::MachineName -or $node.CPU -lt 0 -or $node.CPU -gt 100 -or $node.Used -le 0 -or $node.Used -gt $node.RAM -or !$node.Adapters.Count -or !$node.Docker -or !$node.HyperV){throw 'Incomplete real local system metrics'}
+$probeVm=$null
+$vmService=Get-Service vmms -ErrorAction SilentlyContinue
+if($vmService.Status -eq 'Running' -and (Get-Command New-VM -ErrorAction SilentlyContinue)) {
+    $vmName='CZ-Inventory-'+[guid]::NewGuid().ToString('N')
+    try{$probeVm=New-VM -Name $vmName -NoVHD -Generation 2 -MemoryStartupBytes 128MB -Path $fixture -ErrorAction Stop}catch{Write-Host ('VM definition unavailable: '+$_.Exception.Message)}
+}
+try{
+    $node=Library @('system-report')
+    if($probeVm -and !@($node.VMs|Where-Object {$_.Name -eq $probeVm.Name -and $_.State -eq '꺼짐'}).Count){throw 'The app missed the specifically created powered-off Hyper-V VM'}
+}finally{if($probeVm){Get-VM -Id $probeVm.Id -ErrorAction Stop|Remove-VM -Force -ErrorAction Stop}}
+if(!$node.Processor -or $node.Threads -lt 1 -or $node.HostName -ne [Environment]::MachineName -or $node.CPU -lt 0 -or $node.CPU -gt 100 -or $node.Used -le 0 -or $node.Used -gt $node.RAM -or !$node.Adapters.Count -or !$node.Docker -or !$node.HyperV){throw 'Incomplete real local system metrics'}
 $os=Get-CimInstance Win32_OperatingSystem
 if($node.RAM -ne ([int64]$os.TotalVisibleMemorySize*1024)){throw 'Installed server memory measurement differs from Windows'}
 [CzWindow]::Click($win,112)
@@ -42,9 +51,8 @@ $copies=@(Get-ChildItem -LiteralPath $target -Filter file.txt -File -Recurse|Whe
 if($copies.Count -ne 1 -or (Get-FileHash -LiteralPath $copies[0].FullName).Hash -ne $oldRow[0].Record.sha256 -or [IO.File]::ReadAllText((Join-Path $target 'file.txt')) -ne 'keep existing'){throw 'Single-file restore or original preservation failed'}
 if($round -eq 1){Save-Window $win 'file-versions'}
 . "$PSScriptRoot/windows-readable.ps1"
-$dpi=@(96,120,144,192)[($round-1)%4]
-Test-ReadableDashboard $win $true @($dpi)|ConvertTo-Json -Depth 4|Set-Content 'layout-results.json' -Encoding utf8
+Test-ReadableDashboard $win $true @()|ConvertTo-Json -Depth 4|Set-Content 'layout-results.json' -Encoding utf8
 [CzWindow]::Click($win,111)
 $null=Wait-For {[CzWindow]::Read($win,4) -eq '연결된 디스크' -and [CzWindow]::Read($win,107).Contains('켜짐') -and [CzWindow]::Read($win,108).Contains('켜짐')} 'all original Korean menu labels and enabled states'
 if($round -eq 1){Save-Window $win 'readable-home'}
-[ordered]@{round=$round;cpu=$node.CPU;memory=$node.RAM;adapters=$node.Adapters.Count;docker=$node.Docker;hyperv=$node.HyperV;containers=@($node.Containers).Count;virtualMachines=@($node.VMs).Count;files=$use.Files;duplicateGroups=$use.DuplicateGroups;versions=$versions.Count;restoredSha=$oldRow[0].Record.sha256;nativeUI=$true;preserved=$true}|ConvertTo-Json -Depth 4|Set-Content 'management-results.json' -Encoding utf8
+[ordered]@{round=$round;cpu=$node.CPU;memory=$node.RAM;adapters=$node.Adapters.Count;docker=$node.Docker;hyperv=$node.HyperV;containers=@($node.Containers).Count;virtualMachines=@($node.VMs).Count;identifiedTestVM=($null -ne $probeVm);files=$use.Files;duplicateGroups=$use.DuplicateGroups;versions=$versions.Count;restoredSha=$oldRow[0].Record.sha256;rateSamples=@($node.Adapters|Where-Object {$null -ne $_.Rx -and $null -ne $_.Tx}).Count;nativeUI=$true;preserved=$true}|ConvertTo-Json -Depth 4|Set-Content 'management-results.json' -Encoding utf8

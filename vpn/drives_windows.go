@@ -106,6 +106,12 @@ func driveLabel(row driveRow) string {
 		mode = "미러"
 	case "Parity":
 		mode = "패리티"
+	case "StripedMirror":
+		mode = "스트라이프 미러"
+	case "TripleMirror":
+		mode = "3중 미러"
+	case "DualParity":
+		mode = "이중 패리티"
 	case "Standalone":
 		mode = "단독"
 	case "Member":

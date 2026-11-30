@@ -260,12 +260,13 @@ func (d *dashWindow) layoutContent(width, height int) {
 	d.place(brandID, 58, 21, 145, 38)
 	d.place(roleID, 22, 65, 182, 24)
 	step := max(27, min(43, (height-194)/len(d.pages)))
+	driveIndex := slices.IndexFunc(d.pages, func(p featurePage) bool { return p.ID == "drives" })
 	for i := range d.pages {
 		position := i
 		if server() {
 			if d.pages[i].ID == "drives" {
 				position = 0
-			} else if i < 11 {
+			} else if i < driveIndex {
 				position = i + 1
 			}
 		}
@@ -273,7 +274,7 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	d.place(legacyID, 12, height-84, side-24, 32)
 	d.place(helpID, 12, height-46, side-24, 32)
-	d.place(pageID, x, 25, w-108, 44)
+
 	d.place(refreshID, x+w-94, 27, 94, 33)
 	title, summary := p.Name, p.Summary
 	if p.ID == "drives" && d.drives.plain {
@@ -282,9 +283,12 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	setChanged(d.controls[pageID], title)
 	setChanged(d.controls[descriptionID], summary)
+	headerH := d.captionHeight(pageID, w-108, 44)
+	d.place(pageID, x, 25, w-108, headerH)
+	descY := max(73, 25+headerH+4)
 	descriptionHeight := d.captionHeight(descriptionID, w, 42)
-	d.place(descriptionID, x, 73, w, descriptionHeight)
-	y := max(133, 73+descriptionHeight+15)
+	d.place(descriptionID, x, descY, w, descriptionHeight)
+	y := max(133, descY+descriptionHeight+15)
 	d.cardTop = y - 13
 	if configurable {
 		if !(server() && p.ID == "files") {
@@ -395,6 +399,9 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	sh := max(40, min(109, height-y-foot-12))
 	d.place(statusID, x, y+6, w, sh)
+	if winText(d.controls[statusID]) == "" {
+		show(d.controls[statusID], false)
+	}
 	fy := max(y+sh+12, height-foot)
 	if hasAlert {
 		d.place(alertID, x, fy, w, 44)
@@ -422,7 +429,16 @@ func (d *dashWindow) lockControls() {
 	enable(d.controls[analyzeID], !d.busy || d.cancelAnalysis != nil)
 	enable(d.controls[versionRestoreID], !d.busy && len(d.versionRows) > 0)
 }
-func (d *dashWindow) setStatus(s string) { setChanged(d.controls[statusID], s) }
+func (d *dashWindow) setStatus(s string) {
+	h := d.controls[statusID]
+	if h == 0 {
+		return
+	}
+	if winText(h) != s {
+		setText(h, s)
+		show(h, s != "")
+	}
+}
 func (d *dashWindow) reload() error {
 	cfg, e := d.store.Load()
 	if e != nil {

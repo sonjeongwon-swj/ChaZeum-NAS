@@ -24,12 +24,15 @@ var systemScript string
 
 type nodeState struct{ Name, State string }
 type adapterState struct {
-	Name, Link     string
-	Received, Sent *int64
+	Name, Link             string
+	Received, Sent, Rx, Tx *int64
 }
 type serverSnapshot struct {
 	HostName   string
 	CPU        int
+	Processor  string
+	Threads    int
+	Graphics   []string
 	RAM, Used  int64
 	Adapters   []adapterState
 	Multi      *bool
@@ -102,8 +105,15 @@ func systemReport(ctx context.Context) (serverSnapshot, error) {
 func (v serverSnapshot) display() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s   ·   %s\r\nCPU 사용률  %d%%\r\n메모리  %s 사용 / %s\r\n", v.HostName, time.Now().Format("15:04:05"), v.CPU, capacity(uint64(v.Used)), capacity(uint64(v.RAM)))
+	fmt.Fprintf(&b, "CPU  %s  ·  논리 프로세서 %d개\r\n", v.Processor, v.Threads)
+	if len(v.Graphics) > 0 {
+		fmt.Fprintf(&b, "그래픽  %s\r\n", strings.Join(v.Graphics, " / "))
+	}
 	for _, a := range v.Adapters {
 		fmt.Fprintf(&b, "\r\n%s   ·   링크 %s", a.Name, a.Link)
+		if a.Rx != nil && a.Tx != nil {
+			fmt.Fprintf(&b, "   ·   측정 수신 %.1f KB/s / 송신 %.1f KB/s", float64(*a.Rx)/1000, float64(*a.Tx)/1000)
+		}
 		if a.Received != nil && a.Sent != nil {
 			fmt.Fprintf(&b, "   ·   누적 수신 %s / 송신 %s", capacity(uint64(*a.Received)), capacity(uint64(*a.Sent)))
 		}

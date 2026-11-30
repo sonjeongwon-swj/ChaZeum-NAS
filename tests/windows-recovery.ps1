@@ -156,3 +156,11 @@ $off=Recovery @{action='snapshot-policy';volume=$volume[0].id;hours=0}
 if($off.policy.hours -ne 0 -or $snap.id -notin $off.snapshots.id){throw 'Disabling the schedule lost a manual restore point'}
 [ordered]@{round=$n;guiRAID=$guiRAID;guiSnapshot=$guiSnapshot;layout=$style;membersBefore=3;scheduled=$true;scheduledRestart=$true;lostStatus=($bad.OperationalStatus -join ',');finalHealth=($pool|Get-VirtualDisk).HealthStatus.ToString();replaced=$true;vss=$true;liveHash=$before;restoredHash=(Get-FileHash -LiteralPath $outFile).Hash;liveChangesPreserved=$true;alternateStream=$true;permissions=$true;volumeRestore=$true;guardTests=5}|ConvertTo-Json|Set-Content -LiteralPath 'recovery-results.json' -Encoding utf8
 Test-EasyRaid | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath 'easy-storage-results.json' -Encoding utf8
+
+. "$PSScriptRoot/windows-advanced-storage.ps1"
+$advanced=switch($n){
+    3 {Test-AdvancedProtection 'StripedMirror' '스트라이프 미러' 'Mirror' 4 2 2 1}
+    5 {Test-AdvancedProtection 'TripleMirror' '3중 미러' 'Mirror' 5 1 3 2}
+    7 {Test-AdvancedProtection 'DualParity' '이중 패리티' 'Parity' 7 7 0 2}
+}
+if($advanced){$advanced|ConvertTo-Json -Depth 4|Set-Content -LiteralPath 'advanced-storage.json' -Encoding utf8}

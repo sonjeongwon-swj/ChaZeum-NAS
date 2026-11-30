@@ -55,6 +55,15 @@ jobs:
           cp "vpn/사용 안내.txt" candidate/
           cp vpn/mac-backup.sh candidate/
           (cd vpn && CZ_WINDOWS_SEARCH_FIXTURES="$GITHUB_WORKSPACE/candidate/test-fixtures" go test -run '^TestExportWindowsSearchDocuments$' -count=1 ./library)
+      - name: Build the native DPI regression test separately from the installer
+        run: |
+          mkdir -p ui-probe
+          (cd vpn && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -trimpath -o ../ui-probe/layout-test.exe .)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dashboard-layout-native
+          path: ui-probe/layout-test.exe
+          retention-days: 1
       - name: Store the unsigned CI candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -187,6 +196,16 @@ jobs:
         run: |
           . ./tests/windows-hostname-fixture.ps1
           Invoke-WithLongDnsName { ./tests/windows-services-62.ps1 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: dashboard-layout-native
+          path: ui-probe
+      - name: Measure the production dashboard at the assigned display scale
+        shell: pwsh
+        run: |
+          $env:CZ_LAYOUT_DPI=[string]@(96,120,144,192)[([int]$env:CZ_TEST_ROUND-1)%4]
+          & ./ui-probe/layout-test.exe -test.run '^TestDashboardScale$' -test.v | Tee-Object -FilePath layout-native.txt
+          if($LASTEXITCODE){exit $LASTEXITCODE}
       - name: Reconstruct a failed Windows mirror or parity member and recover an earlier VSS volume
         shell: pwsh
         run: ./tests/windows-recovery.ps1
@@ -199,6 +218,8 @@ jobs:
             easy-storage-results.json
             management-results.json
             layout-results.json
+            layout-native.txt
+            advanced-storage*.json
             windows-results.txt
             hostname-results.txt
             screenshots/*.png

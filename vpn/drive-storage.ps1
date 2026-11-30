@@ -19,7 +19,11 @@ function DriveInventory {
     $ss=@(Get-StorageSubSystem -ErrorAction SilentlyContinue | Where-Object {$_.FriendlyName -like 'Windows Storage*' -or $_.Model -eq 'Windows Storage'})
     foreach($pool in @($ss|Get-StoragePool|Where-Object {-not $_.IsPrimordial -and -not $_.IsClustered})){
         foreach($vd in @($pool|Get-VirtualDisk)){
-            foreach($disk in @($vd|Get-Disk -ErrorAction SilentlyContinue)){$mode[[string]$disk.Number]=[string]$vd.ResiliencySettingName}
+            $kind=[string]$vd.ResiliencySettingName
+            if($kind -eq 'Mirror' -and $vd.NumberOfDataCopies -eq 3){$kind='TripleMirror'}
+            elseif($kind -eq 'Mirror' -and $vd.NumberOfDataCopies -eq 2 -and $vd.NumberOfColumns -eq 2){$kind='StripedMirror'}
+            elseif($kind -eq 'Parity' -and $vd.PhysicalDiskRedundancy -eq 2){$kind='DualParity'}
+            foreach($disk in @($vd|Get-Disk -ErrorAction SilentlyContinue)){$mode[[string]$disk.Number]=$kind}
         }
         foreach($pd in @($pool|Get-PhysicalDisk)){
             $key=[string]$pd.UniqueId
@@ -71,7 +75,8 @@ function BlankDisk([string]$id) {
 function NewDataDrive {
     $ids=@($r.disks);$layout=[string]$r.layout
     if($ids.Count -ne @($ids|Sort-Object -Unique).Count -or $ids.Count -lt 1){throw '서로 다른 빈 디스크를 선택하세요.'}
-    if(($layout -eq 'Standalone' -and $ids.Count -ne 1) -or ($layout -eq 'Mirror' -and $ids.Count -lt 2) -or ($layout -eq 'Parity' -and $ids.Count -lt 3) -or $layout -notin 'Standalone','Mirror','Parity'){throw '단독은 디스크 1개, 양방향 미러는 2개 이상, 패리티는 3개 이상을 선택하세요.'}
+    $geometry=$driveProfiles[$layout]
+    if(!$geometry -or $ids.Count -lt $geometry.Minimum -or ($layout -eq 'Standalone' -and $ids.Count -ne 1)){throw '선택한 보호 방식에 필요한 빈 디스크 수를 확인하세요.'}
     if(([string]$r.requestId) -notmatch '^[0-9a-fA-F]{32}$'){throw '디스크 준비 요청 식별자를 확인하세요.'}
     $key='drive-setup-'+$r.requestId
     $plan=ReadPlan $key
@@ -107,8 +112,8 @@ function NewDataDrive {
         if($layout -ne 'Standalone'){
             $pool=New-StoragePool -FriendlyName $name -StorageSubSystemUniqueId $ss.UniqueId -PhysicalDisks $physical -ErrorAction Stop
             $plan.state='PoolCreated';SavePlan $plan
-            $argsVD=@{StoragePoolUniqueId=$pool.UniqueId;FriendlyName=$name;ResiliencySettingName=$layout;ProvisioningType='Fixed';NumberOfColumns=1;ErrorAction='Stop'}
-            if($layout -eq 'Parity'){$argsVD.NumberOfColumns=3}else{$argsVD.NumberOfDataCopies=2}
+            $argsVD=@{StoragePoolUniqueId=$pool.UniqueId;FriendlyName=$name;ResiliencySettingName=$geometry.Native;ProvisioningType='Fixed';NumberOfColumns=$geometry.Columns;ErrorAction='Stop'}
+            if($geometry.Copies){$argsVD.NumberOfDataCopies=$geometry.Copies}else{$argsVD.PhysicalDiskRedundancy=$geometry.Faults}
             if($bytes){$argsVD.Size=$bytes}else{$argsVD.UseMaximumSize=$true}
             $vd=New-VirtualDisk @argsVD
             $plan.state='VirtualDiskCreated';SavePlan $plan

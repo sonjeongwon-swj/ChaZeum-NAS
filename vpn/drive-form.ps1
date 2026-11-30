@@ -62,9 +62,9 @@ function AddField($parent,[string]$label,$widget){
     $caption=Caption $label;$caption.AutoSize=$true;$caption.Margin=New-Object Windows.Forms.Padding(4,6,5,0)
     $parent.Controls.Add($caption);$parent.Controls.Add($widget)
 }
-$layout=New-Object Windows.Forms.ComboBox;$layout.Name='layout';$layout.Width=151;$layout.DropDownStyle='DropDownList'
+$layout=New-Object Windows.Forms.ComboBox;$layout.Name='layout';$layout.Width=205;$layout.DropDownStyle='DropDownList'
 if($raid){
-    foreach($option in @('자동 추천','미러 · 복사본 2개','패리티 · 복구 정보')){[void]$layout.Items.Add($option)}
+    foreach($option in @('자동 추천','미러 · 복사본 2개','패리티 · 복구 정보','스트라이프 미러 · 4개 이상','3중 미러 · 5개 이상','이중 패리티 · 7개 이상')){[void]$layout.Items.Add($option)}
     $layout.SelectedIndex=0;AddField $advanced '보호 방식' $layout
 }
 $size=New-Object Windows.Forms.NumericUpDown;$size.Name='size';$size.Maximum=8388608;$size.Minimum=0;$size.Width=85
@@ -87,14 +87,14 @@ AddRow $status 56
 $script:proc=$null;$script:operation='';$script:lastRead=[datetime]::MinValue
 $script:request='';$script:lastChoice='';$script:success='';$script:confirmed=$null;$script:filling=$false
 $script:confirming=$false;$script:firstRead=$true;$script:available=$false
-$script:ready=$null;$script:chooseFolder=$false
+$script:ready=$null;$script:chooseFolder=$false;$script:lastProblem=''
 
 function CurrentMode {
     if(-not $raid){return 'Standalone'}
-    return @('Auto','Mirror','Parity')[$layout.SelectedIndex]
+    return @('Auto','Mirror','Parity','StripedMirror','TripleMirror','DualParity')[$layout.SelectedIndex]
 }
 function ModeName([string]$mode){
-    switch($mode){'Mirror'{'미러'} 'Parity'{'패리티'} default{'단독 디스크'}}
+    return $driveProfiles[$mode].Label
 }
 function Preview {
     if($script:filling -or $script:ready){return}
@@ -105,7 +105,7 @@ function Preview {
         $summary.Text=$plan.Problem
         $detail.Text=if($raid){'Windows 시스템 디스크와 기존 파일이 있는 디스크는 여기에 표시되지 않습니다.'}else{'파일이 있는 드라이브는 서버 창에서 폴더만 선택하면 됩니다.'}
     }else{
-        $tolerance=if($raid){'디스크 1개 고장 보호'}else{'단독 사용'}
+        $tolerance=if($raid){'디스크 '+$driveProfiles[$plan.Mode].Faults+'개 고장 보호'}else{'단독 사용'}
         $cap=if($plan.RequestedBytes){Format-DriveCapacity $plan.RequestedBytes}else{Format-DriveCapacity $plan.MaximumBytes}
         $sizeWord=if($plan.RequestedBytes){'지정 용량'}else{'예상 최대 용량'}
         $summary.Text="$tolerance  ·  $sizeWord $cap"
@@ -147,7 +147,7 @@ function FillDisks($inventory){
         }
     }finally{$script:filling=$false;$list.EndUpdate()}
     $script:firstRead=$false;$script:available=$true
-    $status.Text=if($script:success){$script:success}elseif($raid -and $list.Items.Count -lt 2){"보호 공간을 만들려면 Windows에서 사용할 수 있는 빈 디스크 두 개 이상을 연결하세요. 기존 파일은 ‘디스크 그대로 쓰기’에서 열 수 있습니다."}elseif(!$list.Items.Count){'사용할 수 있는 빈 디스크가 없습니다. 기존 파일이 있는 드라이브는 서버 창에서 선택하세요.'}else{'선택 내용을 확인하고 마지막 확인 창에서 적용하세요.'}
+    $status.Text=if($script:lastProblem){$script:lastProblem}elseif($script:success){$script:success}elseif($raid -and $list.Items.Count -lt 2){"보호 공간을 만들려면 Windows에서 사용할 수 있는 빈 디스크 두 개 이상을 연결하세요. 기존 파일은 ‘디스크 그대로 쓰기’에서 열 수 있습니다."}elseif(!$list.Items.Count){'사용할 수 있는 빈 디스크가 없습니다. 기존 파일이 있는 드라이브는 서버 창에서 선택하세요.'}else{'선택 내용을 확인하고 마지막 확인 창에서 적용하세요.'}
     Preview
 }
 $timer=New-Object Windows.Forms.Timer;$timer.Interval=250
@@ -186,13 +186,13 @@ $timer.add_Tick({
         }
     }catch{
         $script:proc=$null;$script:operation='';$script:confirmed=$null;$script:lastRead=[datetime]::UtcNow
-        $script:success='';$script:available=$false;SetWorkState $false;$status.Text=$_.Exception.Message
+        $script:success='';$script:available=$false;$script:lastProblem=$_.Exception.Message;SetWorkState $false;$status.Text=$script:lastProblem
     }
 })
 $list.add_ItemCheck({
     param($sender,$change)
     if($script:filling){return}
-    $script:success=''
+    $script:success='';$script:lastProblem=''
     if(!$raid -and $change.NewValue -eq [Windows.Forms.CheckState]::Checked){
         $script:filling=$true
         try{foreach($i in @($list.CheckedIndices)){if($i -ne $change.Index){$list.SetItemChecked($i,$false)}}}finally{$script:filling=$false}
