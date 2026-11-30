@@ -283,8 +283,9 @@ func watchJobs(ctx context.Context, root string) {
 	done := make(chan activeJob, 5)
 	busy := map[string]bool{}
 	if server() {
-		workers.Add(1)
+		workers.Add(2)
 		go func() { defer workers.Done(); watchDocuments(ctx, st) }()
+		go func() { defer workers.Done(); watchShadowSchedules(ctx, st) }()
 	}
 	var media library.Feature
 	var stopMedia context.CancelFunc

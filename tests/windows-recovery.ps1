@@ -72,12 +72,22 @@ Recovery $request -ExpectFailure
 Dismount-DiskImage -ImagePath $member.Path
 $bad=Await-State { $v=$pool|Get-VirtualDisk;if($v.HealthStatus -ne 'Healthy'){return $v} } 'observable array degradation after physical disconnection'
 if((Get-FileHash -LiteralPath $kept).Hash -ne $before){throw 'Live file unreadable following member loss'}
-$catalog=Recovery @{action='raid-list'}
-$row=@($catalog.pools|Where-Object id -eq $pool.UniqueId)[0]
-if(-not @($row.disks|Where-Object {$_.id -eq $request.failed -and $_.failed}).Count -or -not @($catalog.candidates|Where-Object id -eq $request.spare).Count){throw 'Application inventory did not expose the failure and exact spare'}
+$null=Await-State {
+    $catalog=Recovery @{action='raid-list'}
+    $row=@($catalog.pools|Where-Object id -eq $pool.UniqueId)[0]
+    $ok=@($row.disks|Where-Object {$_.id -eq $request.failed -and $_.failed}).Count -eq 1 -and @($catalog.candidates|Where-Object id -eq $request.spare).Count -eq 1
+    if(-not $ok){Write-Host ("Expected " + ($request|ConvertTo-Json -Compress) + " observed " + ($catalog|ConvertTo-Json -Depth 8 -Compress))}
+    return $ok
+} 'a failed member and the exact blank spare in the application inventory' 40
 Recovery @{action='raid-start';pool=$request.pool;failed=$request.failed;spare=$other.Physical.UniqueId} -ExpectFailure
-$started=Recovery $request
-if($started.state -ne 'Repairing'){throw 'Missing persistent repair plan'}
+$guiRAID=$false;$guiSnapshot=$false
+if($n -eq 1){
+    . "$PSScriptRoot/windows-recovery-ui.ps1"
+    $guiRAID=Test-RecoveryDashboard
+}else{
+    $started=Recovery $request
+    if($started.state -ne 'Repairing'){throw 'Missing persistent repair plan'}
+}
 $healthy=Await-State {
     $v=$pool|Get-VirtualDisk
     if($v.HealthStatus -eq 'Healthy' -and (@($v.OperationalStatus) -join ',') -eq 'OK'){return $v}
@@ -101,4 +111,18 @@ if((Get-FileHash -LiteralPath $doc).Hash -ne $liveHash -or (Test-Path -LiteralPa
 $restore.source='.'
 $all=Recovery $restore
 if((Get-FileHash -LiteralPath (Join-Path $all.path 'live.bin')).Hash -ne $before -or $all.files -lt 2){throw 'Volume-root restore failed'}
-[ordered]@{round=$n;layout=$style;membersBefore=3;lostStatus=($bad.OperationalStatus -join ',');finalHealth=($pool|Get-VirtualDisk).HealthStatus.ToString();replaced=$true;vss=$true;liveHash=$before;restoredHash=(Get-FileHash -LiteralPath $outFile).Hash;liveChangesPreserved=$true;alternateStream=$true;permissions=$true;volumeRestore=$true;guardTests=5}|ConvertTo-Json|Set-Content -LiteralPath 'recovery-results.json' -Encoding utf8
+if($n -eq 1){$guiSnapshot=Test-SnapshotWindow}
+$policy=(Recovery @{action='snapshots';volume=$volume[0].id}).policy
+if($policy.hours -ne 0){throw 'Automatic snapshots enabled without consent'}
+$null=Recovery @{action='snapshot-policy';volume=$volume[0].id;hours=1}
+$automatic=Await-State {
+    $listing=Recovery @{action='snapshots';volume=$volume[0].id}
+    if($listing.policy.problem){throw $listing.policy.problem}
+    if($listing.policy.snapshot -and $listing.policy.snapshot -ne $snap.id -and $listing.policy.snapshot -in $listing.snapshots.id){return $listing.policy}
+} 'the installed server service to capture the opted-in volume' 90
+Restart-Service -Name 'ChaZeumNAS6Server' -ErrorAction Stop
+$again=Recovery @{action='snapshots';volume=$volume[0].id}
+if($again.policy.snapshot -ne $automatic.snapshot -or $again.policy.hours -ne 1 -or $again.snapshots.Count -ne 2){throw 'Schedule or restore points changed across service restart'}
+$off=Recovery @{action='snapshot-policy';volume=$volume[0].id;hours=0}
+if($off.policy.hours -ne 0 -or $snap.id -notin $off.snapshots.id){throw 'Disabling the schedule lost a manual restore point'}
+[ordered]@{round=$n;guiRAID=$guiRAID;guiSnapshot=$guiSnapshot;layout=$style;membersBefore=3;scheduled=$true;scheduledRestart=$true;lostStatus=($bad.OperationalStatus -join ',');finalHealth=($pool|Get-VirtualDisk).HealthStatus.ToString();replaced=$true;vss=$true;liveHash=$before;restoredHash=(Get-FileHash -LiteralPath $outFile).Hash;liveChangesPreserved=$true;alternateStream=$true;permissions=$true;volumeRestore=$true;guardTests=5}|ConvertTo-Json|Set-Content -LiteralPath 'recovery-results.json' -Encoding utf8

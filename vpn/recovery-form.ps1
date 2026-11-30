@@ -53,7 +53,16 @@ $relative=New-Object Windows.Forms.TextBox;$relative.Name='relative';$relative.T
 $destination=New-Object Windows.Forms.TextBox;$destination.Name='destination';$destination.Dock='Fill'
 $browse=Button 'browse' '찾아보기'
 if($raid){Row '저장소 풀' $first;Row '고장 디스크' $second;Row '빈 교체 디스크' $third}
-else{Row '보호할 볼륨' $first;Row '스냅샷 시점' $second;Row '복원할 상대 경로' $relative;Row '복원 사본을 둘 폴더' $destination $browse}
+else{
+    Row '보호할 볼륨' $first;Row '스냅샷 시점' $second;Row '복원할 상대 경로' $relative;Row '복원 사본을 둘 폴더' $destination $browse
+    $interval=Combo 'interval'
+    foreach($h in 0,1,6,24){
+        $word=if($h){[string]$h+'시간마다'}else{'자동 생성 끄기'}
+        [void]$interval.Items.Add([pscustomobject]@{Id=$h;Text=$word})
+    }
+    $schedule=Button 'schedule' '주기 저장'
+    Row '스냅샷 자동 생성' $interval $schedule
+}
 $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.Dock='Fill';$actions.WrapContents=$false
 $refresh=Button 'refresh' '새로 고침'
 $main=Button 'perform' $(if($raid){'재구축 시작 · 재개'}else{'스냅샷 만들기'})
@@ -99,11 +108,11 @@ function ShowPool {
     Fill $third @(DiskItems $candidates) $spare
     $lines=@($script:notice,"풀 상태 · $($p.health)")
     $lines+=@($p.volumes | ForEach-Object {"$($_.name) · $($_.kind) · $($_.health) · $($_.status)"})
-    if($p.plan){$lines+="복구 기록 · $($p.plan.state)"}
+    if($p.plan){$phase=@{Prepared='준비됨';Repairing='재구축 중';Complete='완료'}[[string]$p.plan.state];$lines+="복구 기록 · $phase"}
     $lines+=@($script:catalog.jobs|ForEach-Object {"Windows 저장소 작업 · $($_.name) · $($_.percent)%"})
     $details.Lines=[string[]]@($lines|Where-Object {$_})
 }
-function SetBusy([bool]$busy){foreach($c in @($first,$second,$third,$relative,$destination,$actions,$browse)){if($c){$c.Enabled=-not $busy}}}
+function SetBusy([bool]$busy){foreach($c in @($first,$second,$third,$relative,$destination,$actions,$browse,$interval,$schedule)){if($c){$c.Enabled=-not $busy}}}
 function RunAction([hashtable]$r) {
     if($script:running){return}
     $i=New-Object Diagnostics.ProcessStartInfo
@@ -145,9 +154,15 @@ $timer.add_Tick({
             'volumes' { $sel=ItemId $first;$script:filling=$true
                 Fill $first @($v.volumes|ForEach-Object {[pscustomobject]@{Id=$_.id;Text=($_.drive+'  '+$_.label)}}) $sel
                 $script:filling=$false;if(ItemId $first){Reload}else{Fill $second @() ''; $details.Text='보호할 로컬 NTFS 볼륨을 선택하세요.'} }
-            'snapshots' { $id=ItemId $second;if($script:lastSnapshot){$id=$script:lastSnapshot}
+            {$_ -in 'snapshots','snapshot-policy'} { $id=ItemId $second;if($script:lastSnapshot){$id=$script:lastSnapshot}
                 Fill $second @($v.snapshots|ForEach-Object {[pscustomobject]@{Id=$_.id;Text=($_.time+'  '+$_.id)}}) $id
-                $script:lastSnapshot='';$details.Text=($script:notice+"   복원 시점 $($v.snapshots.Count)개").Trim() }
+                $script:lastSnapshot=''
+                for($n=0;$n -lt $interval.Items.Count;$n++){if($interval.Items[$n].Id -eq $v.policy.hours){$interval.SelectedIndex=$n}}
+                if($cmd -eq 'snapshot-policy'){$script:notice='자동 생성 주기를 저장했습니다.'}
+                $lines=@($script:notice,"복원 시점 $($v.snapshots.Count)개")
+                if($v.policy.snapshot){$lines+="최근 자동 생성 · $(([datetime]$v.policy.last).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))"}
+                if($v.policy.problem){$lines+="자동 생성 확인 필요 · $($v.policy.problem)"}
+                $details.Lines=[string[]]@($lines|Where-Object {$_}) }
             'snapshot-create' {$script:lastSnapshot=$v.snapshot.id;$script:notice='스냅샷을 만들었습니다.';Reload}
             'snapshot-restore' {$script:notice="복원 검증 완료 · $($v.files)개 파일 · $($v.bytes)바이트 · 제외 $($v.skipped)개";$details.Lines=[string[]]@($script:notice,$v.path)}
             'raid-start' {$script:notice='재구축 요청을 접수했습니다. 새로 고침으로 Windows의 진행 상태를 확인하세요.';Reload}
@@ -156,6 +171,10 @@ $timer.add_Tick({
     } catch{$script:running=$null;$script:filling=$false;SetBusy $false;$details.Text=$_.Exception.Message}
 })
 $browse.add_Click({$d=New-Object Windows.Forms.FolderBrowserDialog;try{if($d.ShowDialog($form) -eq 'OK'){$destination.Text=$d.SelectedPath}}finally{$d.Dispose()}})
+if(-not $raid){$schedule.add_Click({
+    if(-not (ItemId $first) -or $interval.SelectedIndex -lt 0){$details.Text='보호할 볼륨과 생성 주기를 먼저 선택하세요.';return}
+    RunAction @{action='snapshot-policy';volume=(ItemId $first);hours=[int]$interval.SelectedItem.Id}
+})}
 $first.add_SelectedIndexChanged({if(-not $script:filling -and -not $script:running){$script:notice='';if($raid){ShowPool}else{Fill $second @() '';Reload}}})
 $refresh.add_Click({if($raid){Reload}else{RunAction @{action='volumes'}}})
 function RebuildAction($op){

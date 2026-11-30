@@ -19,7 +19,7 @@ function Pools {
 function FailedMember($d) {
     $health = [int]$d.CimInstanceProperties['HealthStatus'].Value
     $ops = @($d.CimInstanceProperties['OperationalStatus'].Value)
-    return ([int]$d.CimInstanceProperties['Usage'].Value -eq 4 -or $health -in 1,2 -or @($ops | Where-Object { $_ -in 5,6,7,12,13,15,53282 }).Count -gt 0)
+    return ([int]$d.CimInstanceProperties['Usage'].Value -eq 4 -or $health -eq 2 -or @($ops | Where-Object { $_ -in 5,6,7,12,13,15,53282 }).Count -gt 0)
 }
 function Redundant($vd) {
     return ($vd.ResiliencySettingName -in 'Mirror','Parity')
@@ -137,9 +137,9 @@ try {
         'raid-start' { Rebuild $false; break }
         'raid-finish' { Rebuild $true; break }
         'volumes' { @{volumes=@(DataVolumes | ForEach-Object {VolumeRow $_})}; break }
-        {$_ -in 'snapshots','snapshot-create','snapshot-source'} {
+        {$_ -in 'snapshots','snapshot-create','snapshot-source','snapshot-policy'} {
             $v=Exactly @(DataVolumes | Where-Object DeviceID -eq $r.volume) '선택한 드라이브가 같은 로컬 NTFS 볼륨인지 확인하세요.'
-            if ($r.action -eq 'snapshots') { @{snapshots=@(ShadowRows $v)}; break }
+            if ($r.action -in 'snapshots','snapshot-policy') { @{snapshots=@(ShadowRows $v)}; break }
             $selectedId=$r.snapshot
             if ($r.action -eq 'snapshot-create') {
                 $new=Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{Volume=($v.DriveLetter+'\');Context='ClientAccessible'}

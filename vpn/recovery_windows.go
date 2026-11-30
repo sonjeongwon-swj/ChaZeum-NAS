@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"chazeum.local/nas/vpn/library"
 	"golang.org/x/sys/windows"
 )
 
@@ -26,6 +27,7 @@ var recoveryForm string
 
 type recoveryRequest struct {
 	Action      string `json:"action"`
+	Hours       *int   `json:"hours,omitempty"`
 	Pool        string `json:"pool"`
 	Failed      string `json:"failed"`
 	Spare       string `json:"spare"`
@@ -35,7 +37,7 @@ type recoveryRequest struct {
 	Destination string `json:"destination"`
 }
 
-func storageProvider(vault string, r recoveryRequest) ([]byte, error) {
+func storageProvider(parent context.Context, vault string, r recoveryRequest) ([]byte, error) {
 	ps, err := powershellPath()
 	if err != nil {
 		return nil, err
@@ -44,7 +46,7 @@ func storageProvider(vault string, r recoveryRequest) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 4*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", recoveryStorage)
 	cmd.Stdin = bytes.NewReader(raw)
@@ -86,12 +88,12 @@ func recoveryCLI(root string) error {
 		return err
 	}
 	switch req.Action {
-	case "raid-start", "raid-finish", "snapshot-create":
+	case "raid-start", "raid-finish", "snapshot-create", "snapshot-policy":
 		name := "raid"
-		if req.Action == "snapshot-create" {
+		if req.Action == "snapshot-create" || req.Action == "snapshot-policy" {
 			name = "vss"
 		}
-		h, err := windows.CreateFile(wide(filepath.Join(vault, name+"-operation.lock")), windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		h, err := operationLock(vault, name)
 		if err != nil {
 			return fmt.Errorf("다른 저장소 작업 또는 잠금 오류: %w", err)
 		}
@@ -102,7 +104,7 @@ func recoveryCLI(root string) error {
 	default:
 		return errors.New("지원하지 않는 저장소 작업입니다.")
 	}
-	out, err := storageProvider(vault, req)
+	out, err := storageProvider(context.Background(), vault, req)
 	if err != nil {
 		return err
 	}
@@ -122,6 +124,12 @@ func recoveryCLI(root string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	if req.Action == "snapshots" || req.Action == "snapshot-policy" {
+		out, err = attachShadowPolicy(out, library.Store{Directory: vault}, req)
+		if err != nil {
+			return err
+		}
 	}
 	_, err = os.Stdout.Write(out)
 	return err
