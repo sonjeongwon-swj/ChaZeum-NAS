@@ -5,6 +5,8 @@ Add-Type -Path "$PSScriptRoot/windows-dialogs.cs"
 function Open-RecoveryWindow([int]$page,[string]$title){
     [CzWindow]::Click($script:dashboard,$page)
     $null=Await-State {[CzWindow]::Read($script:dashboard,4) -eq $title} "server navigation $title" 15
+    $action=[CzWindow]::Item($script:dashboard,18)
+    if(-not [CzWindow]::IsWindowEnabled($action) -or -not [CzWindow]::IsWindowVisible($action)){throw "The action button for $title is unavailable"}
     [CzWindow]::Click($script:dashboard,18)
     $w=Await-State {
         $handle=[CzRecoveryUI]::ByTitle(('차즘 NAS · '+$title))

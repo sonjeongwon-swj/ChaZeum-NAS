@@ -25,6 +25,7 @@ function Recovery([hashtable]$body,[switch]$ExpectFailure){
 function Await-State([scriptblock]$test,[string]$why,[int]$seconds=150){
     $until=[datetime]::UtcNow.AddSeconds($seconds)
     do{$v=& $test;if($v){return $v};Start-Sleep -Milliseconds 750}while([datetime]::UtcNow -lt $until)
+    Get-Process -Name 'ChaZeumVPN','powershell' -ErrorAction SilentlyContinue | Select-Object Id,SessionId,ProcessName,MainWindowTitle | Format-Table | Out-Host
     if('ChaZeumTestDialogs' -as [type]){[ChaZeumTestDialogs]::VisibleText()|ForEach-Object {Write-Host $_}}
     throw "Timed out: $why"
 }

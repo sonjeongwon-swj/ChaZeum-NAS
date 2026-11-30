@@ -144,7 +144,8 @@ func recoveryPanel(root, mode string) error {
 		return err
 	}
 	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-STA", "-Command", recoveryForm)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	// No console is needed. SW_HIDE also hides the first top-level WinForms window.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Env = append(os.Environ(), "CZ_RECOVERY_APP="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_RECOVERY_PAGE="+mode)
 	var detail bytes.Buffer
 	cmd.Stderr = &detail
