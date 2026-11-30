@@ -99,7 +99,7 @@ $prepare.add_Click({
     if($mode -ne 'Standalone' -and @($chosen|Where-Object {-not $_.Eligible}).Count){$status.Text='Windows 저장소 공간에 추가할 수 있는 디스크를 선택하세요.';return}
     $ids=@($chosen|ForEach-Object {$_.Id})
     $capacity=if($size.Value){[string]$size.Value+' GiB'}else{'최대 용량'}
-    $msg=@('다음 빈 디스크에 새 NTFS 볼륨을 만듭니다.',$layout.Text+' · '+$capacity)+@($chosen|ForEach-Object {$_.Text})
+    $msg=@('다음 빈 디스크에 새 NTFS 볼륨을 만듭니다.',($layout.Text+' · '+$capacity))+@($chosen|ForEach-Object {$_.Text})
     $script:confirming=$true
     try{$answer=[Windows.Forms.MessageBox]::Show($form,($msg -join [Environment]::NewLine),'선택한 빈 디스크 확인','YesNo','Warning','Button2')}
     finally{$script:confirming=$false}

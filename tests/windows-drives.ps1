@@ -33,10 +33,33 @@ function Test-DataDrives {
         $null=Await-State {@([CzRecoveryUI]::Controls($wizard,'EDIT')|ForEach-Object {[CzRecoveryUI]::Text($_)}|Where-Object {$_ -eq '준비할 디스크를 선택하세요.'}).Count -eq 1} 'wizard loaded candidate devices' 50
         [CzRecoveryUI]::Button($wizard,'선택한 디스크 준비')
         $null=Await-State {@([CzRecoveryUI]::Controls($wizard,'EDIT')|ForEach-Object {[CzRecoveryUI]::Text($_)}|Where-Object {$_ -like '구성 방식에 맞는*'}).Count -eq 1} 'wizard refuses an empty selection' 15
-        Save-Window $wizard 'drive-setup';[CzRecoveryUI]::Close($wizard)
+        $raw=@($seen.rows|Where-Object {$_.type -eq 'disk' -and $_.blank -and $_.present -and -not $_.system}|Sort-Object number)
+        $index=[array]::IndexOf([object[]]$raw.id,$id)
+        $boxes=@([CzRecoveryUI]::Controls($wizard,'LISTBOX'))
+        if($index -lt 0 -or $boxes.Count -ne 1){throw 'Cannot find exact blank test disk in native control'}
+        [CzRecoveryUI]::CheckDisk($boxes[0],$index)
+        foreach($answer in 7,6){
+            [CzRecoveryUI]::Button($wizard,'선택한 디스크 준비')
+            $confirm=Await-State {$h=[CzWindow]::FindWindow('#32770','선택한 빈 디스크 확인');if([CzWindow]::IsWindowVisible($h)){return $h}} 'explicit standalone disk confirmation' 20
+            $word=[CzRecoveryUI]::DialogDetails($confirm)
+            if(-not $word.Contains($id) -or $word.Contains($other) -or -not $word.Contains('단독 디스크')){throw 'Confirmation does not identify precisely the selected fixture disk'}
+            [CzWindow]::Click($confirm,$answer)
+            if($answer -eq 7){
+                $null=Await-State {[CzWindow]::IsWindowEnabled($wizard)} 'declined drive confirmation' 15
+                if((Get-DiskImage -ImagePath $one.Path|Get-Disk).PartitionStyle -ne 'RAW'){throw 'Declining initialized the disk'}
+                Save-Window $wizard 'drive-setup'
+            }
+        }
+        $null=Await-State {@([CzRecoveryUI]::Controls($wizard,'EDIT')|ForEach-Object {[CzRecoveryUI]::Text($_)}|Where-Object {$_ -like '준비 완료*'}).Count -eq 1} 'standalone disk prepared from actual confirmed form' 80
+        [CzRecoveryUI]::Close($wizard)
         $evidence.guiWizard=$true
     }
     $choose=@{action='drive-prepare';layout='Standalone';disks=@($id);gib=0;requestId=[guid]::NewGuid().ToString('N')}
+    if($n -eq 1){
+        $journals=@(Get-ChildItem -LiteralPath (Join-Path (Split-Path $app) 'vault') -Filter 'rebuild-*.json'|ForEach-Object {Get-Content -Raw -LiteralPath $_.FullName|ConvertFrom-Json}|Where-Object {$_.state -eq 'Ready' -and $_.layout -eq 'Standalone' -and $_.disks.Count -eq 1 -and $_.disks[0] -eq $id})
+        if($journals.Count -ne 1 -or $journals[0].pool -notmatch '^drive-setup-([a-f0-9]{32})$'){throw 'Missing persisted GUI request'}
+        $choose.requestId=$matches[1]
+    }
     $bad=$choose.Clone();$bad.disks=@($id,$id);Recovery $bad -ExpectFailure
     $bad=$choose.Clone();$bad.layout='Mirror';Recovery $bad -ExpectFailure
     $bad=$choose.Clone();$bad.disks=@((Get-Disk|Where-Object IsBoot|Select-Object -First 1).UniqueId);Recovery $bad -ExpectFailure

@@ -14,6 +14,7 @@ import (
 )
 
 const drivesMessage = doneMessage + 1
+const diskSpaceMessage = drivesMessage + 1
 
 type driveRow struct {
 	Type, ID, Name, Layout, Filesystem, Root, Pool string
@@ -35,6 +36,19 @@ type driveView struct {
 	loading, pending bool
 	last             time.Time
 	status           string
+	space            chan string
+	spaceBusy        bool
+	lastSpace        time.Time
+}
+
+func (d *dashWindow) refreshDiskSpace(force bool) {
+	if d.h == 0 || d.drives.spaceBusy || !force && time.Since(d.drives.lastSpace) < 20*time.Second {
+		return
+	}
+	d.drives.spaceBusy = true
+	d.drives.lastSpace = time.Now()
+	window, ch := d.h, d.drives.space
+	go func() { ch <- diskText(); winPost.Call(window, diskSpaceMessage, 0, 0) }()
 }
 
 func (d *dashWindow) refreshDrives(force bool) {

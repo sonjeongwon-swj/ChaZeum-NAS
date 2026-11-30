@@ -117,12 +117,18 @@ func newDash(root string, st library.Store) *dashWindow {
 	if server() {
 		selected = len(pages) - 1
 	}
-	return &dashWindow{root: root, store: st, selected: selected, drives: driveView{updates: make(chan driveResult, 1)}, controls: map[int]uintptr{}, back: map[uintptr]int{}, pages: pages, complete: make(chan workDone, 1)}
+	return &dashWindow{root: root, store: st, selected: selected, drives: driveView{updates: make(chan driveResult, 1), space: make(chan string, 1)}, controls: map[int]uintptr{}, back: map[uintptr]int{}, pages: pages, complete: make(chan workDone, 1)}
 }
 func (d *dashWindow) px(n int) int { return (n*d.dpi + 48) / 96 }
 func capacity(n uint64) string {
 	if n >= 1000*1000*1000*1000 {
 		return fmt.Sprintf("%.1f TB", float64(n)/1e12)
+	}
+	if n < 1e9 {
+		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
+	}
+	if n < 1e11 {
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 	}
 	return fmt.Sprintf("%.0f GB", float64(n)/1e9)
 }
@@ -311,7 +317,11 @@ func (d *dashWindow) layout() {
 	d.cardBottom = y
 	sh := max(40, min(134, height-y-65))
 	d.place(statusID, x, y+9, w, sh)
-	d.place(disksID, x, max(y+sh+12, height-32), w, 25)
+	if p.ID == "drives" {
+		show(d.controls[disksID], false)
+	} else {
+		d.place(disksID, x, max(y+sh+12, height-32), w, 25)
+	}
 	if server() && p.ID != "health" && p.ID != "verify" {
 		d.place(alertID, side+25, height-57, width-side-44, 22)
 	}
@@ -684,8 +694,18 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 	case 0x219:
 		if d.pages[d.selected].ID == "drives" {
 			d.refreshDrives(true)
+		} else {
+			d.refreshDiskSpace(true)
 		}
 		return 0, false
+	case diskSpaceMessage:
+		select {
+		case space := <-d.drives.space:
+			setText(d.controls[disksID], space)
+			d.drives.spaceBusy = false
+		default:
+		}
+		return 0, true
 	case drivesMessage:
 		d.finishDrives()
 		return 0, true
@@ -709,6 +729,8 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 	case 0x113:
 		if d.pages[d.selected].ID == "drives" {
 			d.refreshDrives(false)
+		} else {
+			d.refreshDiskSpace(false)
 		}
 		if !d.busy {
 			d.status()
@@ -766,7 +788,7 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		if id == alertID {
 			color = rgb(146, 50, 24)
 		}
-		if id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel || id == connectHelpID {
+		if id == driveTotalsID || id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel || id == connectHelpID {
 			bg = rgb(255, 255, 255)
 			brush = stockWhite()
 		}

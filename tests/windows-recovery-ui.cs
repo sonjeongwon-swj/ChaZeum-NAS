@@ -64,5 +64,19 @@ public static class CzRecoveryUI {
         }
         throw new InvalidOperationException("Cannot find button "+label);
     }
+    public static string DialogDetails(IntPtr dialog) {
+        var all=new StringBuilder();
+        EnumChildWindows(dialog,delegate(IntPtr h,IntPtr ignored) {all.AppendLine(Text(h));return true;},IntPtr.Zero);
+        return all.ToString();
+    }
+    public static void CheckDisk(IntPtr list,int index) {
+        int count=(int)Send(list,0x18b,IntPtr.Zero,IntPtr.Zero);
+        int height=(int)Send(list,0x1a1,(IntPtr)index,IntPtr.Zero);
+        if(index<0 || index>=count || height<5) throw new InvalidOperationException("Fixture disk row missing");
+        Send(list,0x197,(IntPtr)index,IntPtr.Zero);
+        int top=(int)Send(list,0x18e,IntPtr.Zero,IntPtr.Zero);
+        var at=(IntPtr)((((index-top)*height+height/2)<<16)|8);
+        if(!Post(list,0x201,(IntPtr)1,at) || !Post(list,0x202,IntPtr.Zero,at)) throw new Win32Exception();
+    }
     public static void Close(IntPtr window) { Post(window,0x10,IntPtr.Zero,IntPtr.Zero); }
 }
