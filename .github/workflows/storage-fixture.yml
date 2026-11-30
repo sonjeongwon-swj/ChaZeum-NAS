@@ -19,10 +19,10 @@ jobs:
           $ErrorActionPreference='Stop'
           . ./tests/windows-fixture-disks.ps1
           $images=@(New-RecoveryDiskImages)
-          if(@($images | Where-Object { $_.Physical.CanPool }).Count -ne 3){throw 'The three blank fixture members must be poolable'}
+          if(@($images | Where-Object { $_.Physical.CanPool }).Count -ne 4){throw 'The four blank fixture members must be poolable'}
           $ss=@(Get-StorageSubSystem | Where-Object FriendlyName -like 'Windows Storage*')
           if($ss.Count -ne 1){throw 'No unique Storage Spaces subsystem'}
-          $pool=New-StoragePool -FriendlyName ('CZ-Probe-'+[guid]::NewGuid().ToString('N')) -StorageSubsystemUniqueId $ss[0].UniqueId -PhysicalDisks @($images[0].Physical,$images[1].Physical)
+          $pool=New-StoragePool -FriendlyName ('CZ-Probe-'+[guid]::NewGuid().ToString('N')) -StorageSubsystemUniqueId $ss[0].UniqueId -PhysicalDisks @($images[0].Physical,$images[1].Physical,$images[2].Physical)
           $v=New-VirtualDisk -StoragePoolUniqueId $pool.UniqueId -FriendlyName 'CZ-Probe-Mirror' -Size 2GB -ResiliencySettingName Mirror -ProvisioningType Fixed -NumberOfColumns 1
           $v | Format-Table FriendlyName,ResiliencySettingName,HealthStatus
           if($v.HealthStatus -ne 'Healthy'){throw 'No healthy test mirror'}

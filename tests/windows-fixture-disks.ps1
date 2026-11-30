@@ -6,13 +6,13 @@ function New-RecoveryDiskImages {
     $root = Join-Path $env:RUNNER_TEMP ('cz-disks-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $root
     $result = @()
-    foreach ($n in 1..3) {
+    foreach ($n in 1..4) {
         $path = Join-Path $root "member-$n.vhdx"
         if (Test-Path -LiteralPath $path) { throw 'Fixture path already exists' }
         $known = @(Get-PhysicalDisk | ForEach-Object UniqueId)
         $commands = @('create vdisk file="{0}" maximum=6144 type=expandable' -f $path) + @("select vdisk file=""$path""", 'attach vdisk', 'exit')
         $file = Join-Path $root "attach-$n.txt"
-        $commands | Set-Content -LiteralPath $file -Encoding Unicode
+        $commands | Set-Content -LiteralPath $file -Encoding ascii
         $trace = & diskpart.exe /s $file
         if ($LASTEXITCODE -ne 0) { throw ($trace -join ' ') }
         $until = [datetime]::UtcNow.AddSeconds(25)
