@@ -69,9 +69,19 @@ $other=@($images|Where-Object {$_.Physical.UniqueId -in $used.UniqueId -and $_.P
 if(-not $member -or -not $other -or $images[3].Physical.UniqueId -in $used.UniqueId){throw 'Unable to identify a member and separate spare'}
 $request=@{action='raid-start';pool=$pool.UniqueId;failed=$member.Physical.UniqueId;spare=$images[3].Physical.UniqueId}
 Recovery $request -ExpectFailure
-Dismount-DiskImage -ImagePath $member.Path
+$originalID=$request.failed
+$null=Dismount-DiskImage -ImagePath $member.Path
 $bad=Await-State { $v=$pool|Get-VirtualDisk;if($v.HealthStatus -ne 'Healthy'){return $v} } 'observable array degradation after physical disconnection'
 if((Get-FileHash -LiteralPath $kept).Hash -ne $before){throw 'Live file unreadable following member loss'}
+# A disconnected member can acquire a pool placeholder GUID. Prove identity by
+# accounting for every surviving original disk before selecting that placeholder.
+$remaining=@($images[0..2]|Where-Object Path -ne $member.Path|ForEach-Object {$_.Physical.UniqueId})
+$missing=Await-State {
+    $inventory=@($pool|Get-PhysicalDisk)
+    $absent=@($inventory|Where-Object {$_.UniqueId -notin $remaining -and 13 -in $_.CimInstanceProperties['OperationalStatus'].Value})
+    if($inventory.Count -eq 3 -and @($inventory|Where-Object UniqueId -in $remaining).Count -eq 2 -and $absent.Count -eq 1){return $absent[0]}
+} 'the unique disconnected member after identifying both surviving originals'
+$request.failed=$missing.UniqueId
 $null=Await-State {
     $catalog=Recovery @{action='raid-list'}
     $row=@($catalog.pools|Where-Object id -eq $pool.UniqueId)[0]
@@ -96,7 +106,7 @@ $request.action='raid-finish'
 $done=Recovery $request
 if($done.state -ne 'Complete' -or (Recovery $request).state -ne 'Complete'){throw 'Rebuild did not persist an idempotent completion'}
 $members=@($pool|Get-PhysicalDisk)
-if($request.failed -in $members.UniqueId -or $request.spare -notin $members.UniqueId -or ($pool|Get-VirtualDisk).HealthStatus -ne 'Healthy'){throw 'Native final membership or health differs'}
+if($originalID -in $members.UniqueId -or $request.failed -in $members.UniqueId -or $request.spare -notin $members.UniqueId -or ($pool|Get-VirtualDisk).HealthStatus -ne 'Healthy'){throw 'Native final membership or health differs'}
 if((Get-FileHash -LiteralPath $kept).Hash -ne $before){throw 'Live data changed after rebuild'}
 if(-not @((Recovery @{action='snapshots';volume=$volume[0].id}).snapshots|Where-Object id -eq $snap.id).Count){throw 'The pre-failure snapshot is missing'}
 $restore=@{action='snapshot-restore';volume=$volume[0].id;snapshot=$snap.id;source='강의 자료';destination=$work}

@@ -30,12 +30,15 @@ jobs:
           $pool|Get-PhysicalDisk|ForEach-Object {Write-Host "native id=$($_.UniqueId) ops=$($_.CimInstanceProperties['OperationalStatus'].Value) health=$($_.CimInstanceProperties['HealthStatus'].Value) usage=$($_.CimInstanceProperties['Usage'].Value)"}
           $ss|Get-PhysicalDisk|ForEach-Object {Write-Host "subsystem member=$($_.UniqueId) poolable=$($_.CanPool)"}
           $ss|Get-StoragePool|ForEach-Object {Write-Host "pool id=$($_.UniqueId) primordial=$($_.IsPrimordial) clustered=$($_.IsClustered)"}
-          $base=@{pool=$pool.UniqueId;failed=$member.Physical.UniqueId;spare=$images[3].Physical.UniqueId}
+          $gone=@($pool|Get-PhysicalDisk|Where-Object {13 -in $_.CimInstanceProperties['OperationalStatus'].Value})
+          if($gone.Count -ne 1){throw 'Lost member ambiguous'}
+          $base=@{pool=$pool.UniqueId;failed=$gone[0].UniqueId;spare=$images[3].Physical.UniqueId}
           $raw=Get-Content -Raw -Encoding utf8 vpn/recovery-storage.ps1
           # Feed the exact production provider to Windows PowerShell using a BOM for its file decoder.
           $provider=Join-Path $env:RUNNER_TEMP 'provider.ps1'
           [IO.File]::WriteAllText($provider,$raw,[Text.UTF8Encoding]::new($true))
-          foreach($op in 'raid-list','raid-start','raid-list'){
+          foreach($op in 'raid-list','raid-start','raid-list','raid-finish'){
+            if($op -eq 'raid-finish'){for($i=0;$i -lt 90;$i++){if(($pool|Get-VirtualDisk).HealthStatus -eq 'Healthy'){break};Start-Sleep -Seconds 1}}
             $base.action=$op
             $base|ConvertTo-Json -Compress|powershell.exe -NoProfile -File $provider
             if($LASTEXITCODE -ne 0){throw "Provider refused $op"}

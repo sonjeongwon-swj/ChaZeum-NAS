@@ -43,6 +43,7 @@ function PlanPath([string]$id) {
 function ReadPlan([string]$id) {
     $path=PlanPath $id
     if ([IO.File]::Exists($path)) { return ([IO.File]::ReadAllText($path,$utf) | ConvertFrom-Json) }
+    return $null
 }
 function SavePlan($plan) {
     $path=PlanPath $plan.pool
