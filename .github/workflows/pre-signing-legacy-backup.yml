@@ -1,0 +1,41 @@
+name: Verify an actual 6.4.0.2 backup after upgrade
+on:
+  push:
+    branches: ['qa/6.4.0.3-previous-backup-20261201']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  legacy:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46451835772
+          name: ChaZeum-NAS-6.4.0.2-unsigned-QA
+          path: baseline
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46460335031
+          name: ChaZeum-NAS-6.4.0.3-unsigned-QA
+          path: candidate
+      - name: Reproduce the old behavior and check two subsequent edits with the reviewed new binary
+        shell: pwsh
+        run: |
+          $sha=(Get-FileHash -LiteralPath 'candidate/Chazeum-NAS_Setup_6.4.0.3.exe').Hash
+          if ($sha -ne 'f3e4eb0d327998e9349284ea3b30a11886696a19dea39c44358e02083fb6c632') {throw 'Wrong candidate'}
+          ./tests/pre-signing-legacy-backup.ps1 -Previous '6.4.0.2'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legacy-backup
+          path: |
+            migration-results.txt
+            legacy-backup-results.json
+          if-no-files-found: error
+          retention-days: 30
