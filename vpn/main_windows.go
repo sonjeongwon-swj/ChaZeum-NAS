@@ -47,7 +47,7 @@ func desktopName() string {
 	return "Chazeum-NAS_USER.exe"
 }
 func pop(msg string) {
-	_, _ = windows.MessageBox(0, wide(msg), wide("차즘 NAS 6.2"), 0x40)
+	_, _ = windows.MessageBox(0, wide(msg), wide("차즘 NAS 6.3"), 0x40)
 }
 
 type shellInfo struct {
@@ -229,6 +229,10 @@ func run() error {
 	switch args[0] {
 	case "dashboard":
 		return dashboard(root)
+	case "recovery":
+		return recoveryCLI(root)
+	case "raid-panel", "snapshots-panel":
+		return recoveryPanel(root, args[0])
 	case "client-watch":
 		return clientWatch(root)
 	case "library":
@@ -309,7 +313,7 @@ func run() error {
 }
 func main() {
 	if e := run(); e != nil {
-		if len(os.Args) < 2 || os.Args[1] == "install" || os.Args[1] == "dashboard" || os.Args[1] == "settings" || os.Args[1] == "uninstall" {
+		if len(os.Args) < 2 || os.Args[1] == "install" || os.Args[1] == "dashboard" || os.Args[1] == "settings" || os.Args[1] == "uninstall" || os.Args[1] == "raid-panel" || os.Args[1] == "snapshots-panel" {
 			pop(e.Error())
 		} else {
 			fmt.Fprintln(os.Stderr, e)

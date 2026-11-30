@@ -15,6 +15,8 @@ type point struct{ X, Y int32 }
 
 var white = rgb(255, 255, 255)
 var orange = rgb(242, 112, 56)
+var actionBlue = rgb(33, 78, 145)
+var selectedNav = rgb(42, 64, 94)
 
 func stockWhite() uintptr { b, _, _ := gdi.NewProc("GetStockObject").Call(0); return b }
 func fill(dc uintptr, r rect, color uintptr) {
@@ -63,9 +65,13 @@ func (d *dashWindow) paintPanels(dc uintptr, area rect) {
 		gdi.NewProc("SelectObject").Call(dc, sel)
 		gdi.NewProc("DeleteObject").Call(b)
 	}
-	border := rgb(212, 222, 230)
+	border := rgb(218, 225, 235)
 	fill(dc, rect{int32(d.px(19)), int32(d.px(94)), int32(d.px(193)), int32(d.px(95))}, rgb(59, 78, 98))
-	rounded(dc, rect{int32(d.px(230)), int32(d.px(120)), area.Right - int32(d.px(16)), int32(d.px(d.cardBottom + 1))}, white, border, d.px(16))
+	fill(dc, rect{int32(d.px(248)), int32(d.px(19)), int32(d.px(278)), int32(d.px(22))}, orange)
+	card := rect{int32(d.px(230)), int32(d.px(120)), area.Right - int32(d.px(16)), int32(d.px(d.cardBottom + 1))}
+	shadow := rect{card.Left, card.Top + int32(d.px(3)), card.Right, card.Bottom + int32(d.px(3))}
+	rounded(dc, shadow, rgb(231, 236, 243), rgb(231, 236, 243), d.px(20))
+	rounded(dc, card, white, border, d.px(20))
 }
 func (d *dashWindow) drawButton(param uintptr) bool {
 	if param == 0 {
@@ -85,19 +91,22 @@ func (d *dashWindow) drawButton(param uintptr) bool {
 		bg, border, fg = nav, nav, rgb(224, 232, 240)
 		align = 0
 		if isNav && id-100 == d.selected {
-			bg = rgb(47, 68, 94)
+			bg = selectedNav
 			border = bg
 			fg = white
 		}
-	} else if id == applyID || id == runID && d.pages[d.selected].ID == "search" {
-		bg, border, fg = ink, ink, white
+	} else if id == applyID || id == actionID && !server() || id == runID && d.pages[d.selected].ID == "search" {
+		bg, border, fg = actionBlue, actionBlue, white
 	}
 	if item.State&1 != 0 {
 		bg = rgb(64, 84, 106)
 		fg = white
 	}
 	if item.State&4 != 0 {
-		fg = rgb(122, 135, 147)
+		bg, border, fg = rgb(241, 244, 248), rgb(218, 225, 235), rgb(74, 87, 103)
+		if sidebar {
+			bg, border, fg = nav, nav, rgb(171, 188, 209)
+		}
 	}
 	// Owner-drawn controls paint their whole surface, including the area
 	// outside the rounded outline. Match the surrounding panel there.
@@ -124,11 +133,19 @@ func (d *dashWindow) drawButton(param uintptr) bool {
 	gdi.NewProc("SelectObject").Call(item.DC, old)
 	if item.State&0x10 != 0 && item.State&0x200 == 0 {
 		r := item.Bounds
-		r.Left += 4
-		r.Right -= 4
-		r.Top += 3
-		r.Bottom -= 3
-		gui.NewProc("DrawFocusRect").Call(item.DC, uintptr(unsafe.Pointer(&r)))
+		r.Left += int32(d.px(3))
+		r.Right -= int32(d.px(3))
+		r.Top += int32(d.px(3))
+		r.Bottom -= int32(d.px(3))
+		focus := rgb(20, 83, 153)
+		if sidebar || bg == actionBlue || item.State&1 != 0 {
+			focus = white
+		}
+		t := int32(d.px(2))
+		fill(item.DC, rect{r.Left, r.Top, r.Right, r.Top + t}, focus)
+		fill(item.DC, rect{r.Left, r.Bottom - t, r.Right, r.Bottom}, focus)
+		fill(item.DC, rect{r.Left, r.Top, r.Left + t, r.Bottom}, focus)
+		fill(item.DC, rect{r.Right - t, r.Top, r.Right, r.Bottom}, focus)
 	}
 	return true
 }

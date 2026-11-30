@@ -167,7 +167,7 @@ func dashboard(root string) error {
 	}
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := gui.NewProc("LoadCursorW").Call(0, 32512)
-	name := wide("ChaZeumNAS62Dashboard" + role)
+	name := wide("ChaZeumNAS63Dashboard" + role)
 	icon, _, _ := gui.NewProc("LoadIconW").Call(inst, 101)
 	background := createBrush(paper)
 	cl := windowClass{Proc: dispatch, Instance: inst, Icon: icon, SmallIcon: icon, Cursor: cursor, Class: name, Background: background}
@@ -176,9 +176,9 @@ func dashboard(root string) error {
 		return e
 	}
 	defer gui.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), inst)
-	title := "차즘 NAS 6.2 · 사용자용"
+	title := "차즘 NAS 6.3 · 사용자용"
 	if server() {
-		title = "차즘 NAS 6.2 · 서버용"
+		title = "차즘 NAS 6.3 · 서버용"
 	}
 	d := newDash(root, st)
 	d.instance = inst
@@ -225,6 +225,10 @@ func dashboard(root string) error {
 		}
 		if ret == 0 {
 			return nil
+		}
+		if msg.ID == 0x0100 && msg.W == 0x70 {
+			d.click(helpID)
+			continue
 		}
 		handled, _, _ := gui.NewProc("IsDialogMessageW").Call(h, uintptr(unsafe.Pointer(&msg)))
 		if handled != 0 {

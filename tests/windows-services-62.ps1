@@ -9,11 +9,11 @@ if($round -lt 1 -or $round -gt 10){throw 'Invalid virtual test round'}
 if($round -eq 1){. "$PSScriptRoot/capture-window.ps1"}
 $fixture=Join-Path $env:RUNNER_TEMP ('ChaZeum62-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
-$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.2.0.1.exe'
+$unified=Join-Path (Resolve-Path 'candidate') 'Chazeum-NAS_Setup_6.3.0.0.exe'
 $app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
 $service='ChaZeumNAS6Server'
 $admin=[Security.Principal.WindowsIdentity]::GetCurrent().Name
-$hostClass='ChaZeumNAS62DashboardServer'
+$hostClass='ChaZeumNAS63DashboardServer'
 if (Get-Service $service,'ChaZeumNAS6Client' -ErrorAction SilentlyContinue) {throw 'Unexpected installed role'}
 if (Get-SmbShare -Name 'CZ-Files','CZ-Backup-In','CZ-Photo-In','CZ-Photo-Albums','CZ-Sync' -ErrorAction SilentlyContinue) {throw 'Share fixture names already in use'}
 function Wait-For([scriptblock]$check,[string]$label) {
@@ -43,7 +43,7 @@ function Set-Feature($kind,$feature){
     $saved=Library @('get')
     Library @('set',$kind) @{revision=$saved.revision;feature=$feature}
 }
-function Window {return [CzWindow]::FindWindow($hostClass,'차즘 NAS 6.2 · 서버용')}
+function Window {return [CzWindow]::FindWindow($hostClass,'차즘 NAS 6.3 · 서버용')}
 function Show-TestState {
     [ChaZeumTestDialogs]::VisibleText() | ForEach-Object {Write-Host $_}
     Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.Name -match 'chazeum|consent|smartscreen'} | Select-Object Name,Id,MainWindowTitle | Format-Table | Out-Host
@@ -55,7 +55,7 @@ function Show-TestState {
 function Install-Server {
     $process=Start-Process -FilePath $unified -PassThru
     $chooser=Wait-For {
-        $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.2.0.1 통합 설치')
+        $w=[CzWindow]::FindWindow('#32770','차즘 NAS 6.3.0.0 통합 설치')
         if($w -ne [IntPtr]::Zero){
             [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($w,[ref]$owner)
             if($owner -eq $process.Id -and [CzWindow]::IsWindowVisible($w)){$w}
@@ -67,7 +67,7 @@ function Install-Server {
     $handle=Wait-For { $win=Window;if([CzWindow]::IsWindowVisible($win) -and [CzWindow]::GetDlgItem($win,108) -ne [IntPtr]::Zero){$win} } 'native server dashboard'
     $null=Wait-For {(Get-Service $service).Status -eq 'Running'} 'server service Running'
     if(Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue){throw 'Client service was installed'}
-    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.2.0.1'){throw 'Wrong installer version'}
+    if((Get-Item $unified).VersionInfo.FileVersion -ne '6.3.0.0'){throw 'Wrong installer version'}
     return $handle
 }
 function Close-Window($handle){
@@ -90,7 +90,7 @@ $initial=Library @('get')
 foreach($f in $initial.features.PSObject.Properties){if($f.Value.enabled -or $f.Value.folder){throw 'Installer selected a data path'}}
 if(@($initial.features.PSObject.Properties).Count -ne 9){throw 'Missing server features'}
 if($round -eq 1){
-    foreach($entry in @(@(100,'파일 서버','files'),@(106,'저장장치 상태','health'),@(107,'백업 복원 점검','verify'),@(108,'문서 검색 서버','search'))){
+    foreach($entry in @(@(100,'폴더 공유','files'),@(106,'저장장치 상태','health'),@(107,'백업 복원 점검','verify'),@(108,'문서 검색 서버','search'))){
         [CzWindow]::Click($win,$entry[0])
         $null=Wait-For {[CzWindow]::Read($win,4) -eq $entry[1]} $entry[1]
         Start-Sleep -Milliseconds 300

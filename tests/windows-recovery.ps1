@@ -1,0 +1,104 @@
+# Run with the actual installed server on a fresh hosted machine. All writable disks below
+# are images created here or a new virtual disk returned by this particular storage pool.
+$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable Windows VM required'}
+. "$PSScriptRoot/windows-fixture-disks.ps1"
+$app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Server/ChaZeumVPN.exe'
+if((Get-Service 'ChaZeumNAS6Server').Status -ne 'Running' -or (Get-Service 'ChaZeumNAS6Client' -ErrorAction SilentlyContinue)){throw 'Server-only setup required'}
+function Recovery([hashtable]$body,[switch]$ExpectFailure){
+    $i=[Diagnostics.ProcessStartInfo]::new()
+    $i.FileName=$app;$i.ArgumentList.Add('recovery');$i.UseShellExecute=$false;$i.CreateNoWindow=$true
+    $i.RedirectStandardInput=$true;$i.RedirectStandardOutput=$true;$i.RedirectStandardError=$true
+    $i.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
+    $i.StandardOutputEncoding=[Text.Encoding]::UTF8;$i.StandardErrorEncoding=[Text.Encoding]::UTF8
+    $p=[Diagnostics.Process]::Start($i)
+    try{
+        $out=$p.StandardOutput.ReadToEndAsync();$err=$p.StandardError.ReadToEndAsync()
+        $p.StandardInput.Write(($body|ConvertTo-Json -Compress));$p.StandardInput.Close()
+        if(-not $p.WaitForExit(250000)){throw "Timed out waiting for $($body.action)"}
+        $msg=$err.GetAwaiter().GetResult()
+        if($ExpectFailure){if($p.ExitCode -eq 0){throw "Accepted unsafe input to $($body.action)"};return}
+        if($p.ExitCode -ne 0){throw "$($body.action) failed: $msg"}
+        return ($out.GetAwaiter().GetResult()|ConvertFrom-Json -Depth 12)
+    }finally{$p.Dispose()}
+}
+function Await-State([scriptblock]$test,[string]$why,[int]$seconds=150){
+    $until=[datetime]::UtcNow.AddSeconds($seconds)
+    do{$v=& $test;if($v){return $v};Start-Sleep -Milliseconds 750}while([datetime]::UtcNow -lt $until)
+    throw "Timed out: $why"
+}
+$n=[int]$env:CZ_TEST_ROUND
+$style=if($n%2){'Mirror'}else{'Parity'}
+$images=@(New-RecoveryDiskImages)
+if($images.Count -ne 4 -or @($images|Where-Object {$_.Physical.CanPool}).Count -ne 4){throw 'Four separate blank disks required'}
+$ss=@(Get-StorageSubSystem | Where-Object FriendlyName -like 'Windows Storage*')
+if($ss.Count -ne 1){throw 'Expected exactly one local storage provider'}
+$name='CZ-QA-'+[guid]::NewGuid().ToString('N')
+$pool=New-StoragePool -FriendlyName $name -StorageSubSystemUniqueId $ss[0].UniqueId -PhysicalDisks @($images[0].Physical,$images[1].Physical,$images[2].Physical)
+$columns=if($style -eq 'Mirror'){1}else{3}
+$vd=New-VirtualDisk -StoragePoolUniqueId $pool.UniqueId -FriendlyName ($name+'-volume') -Size 2GB -ResiliencySettingName $style -ProvisioningType Fixed -NumberOfColumns $columns
+$disk=$vd|Get-Disk
+if($disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or $disk.Size -ne 2GB -or $vd.FriendlyName -ne ($name+'-volume')){throw 'Refusing to format an unverified test device'}
+$p=$disk|Initialize-Disk -PartitionStyle GPT -PassThru|New-Partition -UseMaximumSize -AssignDriveLetter
+$null=$p|Format-Volume -FileSystem NTFS -NewFileSystemLabel 'CZ-QA' -Confirm:$false
+$letter=$p.DriveLetter+':'
+$root=$letter+'\'
+$docs=Join-Path $root '강의 자료'
+$null=[IO.Directory]::CreateDirectory($docs)
+$leaf='자료 한글.bin';$doc=Join-Path $docs $leaf
+$data=[byte[]]::new(4MB)
+[Security.Cryptography.RandomNumberGenerator]::Fill($data);[IO.File]::WriteAllBytes($doc,$data)
+Set-Content -LiteralPath $doc -Stream 'cz-marker' -Value 'extra stream' -NoNewline
+$acl=Get-Acl -LiteralPath $doc;$acl.SetAccessRuleProtection($true,$true);Set-Acl -LiteralPath $doc -AclObject $acl
+$expectedAcl=(Get-Acl -LiteralPath $doc).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)
+$before=(Get-FileHash -LiteralPath $doc).Hash
+$kept=Join-Path $root 'live.bin';[IO.File]::WriteAllBytes($kept,$data)
+$work=Join-Path $env:RUNNER_TEMP ('cz-restore-'+[guid]::NewGuid().ToString('N'))
+$null=[IO.Directory]::CreateDirectory($work)
+$volume=@((Recovery @{action='volumes'}).volumes|Where-Object drive -eq $letter)
+if($volume.Count -ne 1){throw 'The new test volume was not uniquely visible'}
+$snap=(Recovery @{action='snapshot-create';volume=$volume[0].id}).snapshot
+if(-not $snap.id -or $snap.volume -ne $volume[0].id){throw 'Snapshot creation did not return the correct volume'}
+[IO.File]::WriteAllText($doc,"live version $n")
+$liveHash=(Get-FileHash -LiteralPath $doc).Hash
+$deleted=Join-Path $docs 'new-after-snapshot.txt';[IO.File]::WriteAllText($deleted,'newer file')
+$vd=$pool|Get-VirtualDisk
+$used=@($vd|Get-PhysicalDisk)
+$member=@($images|Where-Object {$_.Physical.UniqueId -in $used.UniqueId})[0]
+$other=@($images|Where-Object {$_.Physical.UniqueId -in $used.UniqueId -and $_.Path -ne $member.Path})[0]
+if(-not $member -or -not $other -or $images[3].Physical.UniqueId -in $used.UniqueId){throw 'Unable to identify a member and separate spare'}
+$request=@{action='raid-start';pool=$pool.UniqueId;failed=$member.Physical.UniqueId;spare=$images[3].Physical.UniqueId}
+Recovery $request -ExpectFailure
+Dismount-DiskImage -ImagePath $member.Path
+$bad=Await-State { $v=$pool|Get-VirtualDisk;if($v.HealthStatus -ne 'Healthy'){return $v} } 'observable array degradation after physical disconnection'
+if((Get-FileHash -LiteralPath $kept).Hash -ne $before){throw 'Live file unreadable following member loss'}
+$catalog=Recovery @{action='raid-list'}
+$row=@($catalog.pools|Where-Object id -eq $pool.UniqueId)[0]
+if(-not @($row.disks|Where-Object {$_.id -eq $request.failed -and $_.failed}).Count -or -not @($catalog.candidates|Where-Object id -eq $request.spare).Count){throw 'Application inventory did not expose the failure and exact spare'}
+Recovery @{action='raid-start';pool=$request.pool;failed=$request.failed;spare=$other.Physical.UniqueId} -ExpectFailure
+$started=Recovery $request
+if($started.state -ne 'Repairing'){throw 'Missing persistent repair plan'}
+$healthy=Await-State {
+    $v=$pool|Get-VirtualDisk
+    if($v.HealthStatus -eq 'Healthy' -and (@($v.OperationalStatus) -join ',') -eq 'OK'){return $v}
+} 'a healthy redundant volume with completed storage repair' 300
+$request.action='raid-finish'
+$done=Recovery $request
+if($done.state -ne 'Complete' -or (Recovery $request).state -ne 'Complete'){throw 'Rebuild did not persist an idempotent completion'}
+$members=@($pool|Get-PhysicalDisk)
+if($request.failed -in $members.UniqueId -or $request.spare -notin $members.UniqueId -or ($pool|Get-VirtualDisk).HealthStatus -ne 'Healthy'){throw 'Native final membership or health differs'}
+if((Get-FileHash -LiteralPath $kept).Hash -ne $before){throw 'Live data changed after rebuild'}
+if(-not @((Recovery @{action='snapshots';volume=$volume[0].id}).snapshots|Where-Object id -eq $snap.id).Count){throw 'The pre-failure snapshot is missing'}
+$restore=@{action='snapshot-restore';volume=$volume[0].id;snapshot=$snap.id;source='강의 자료';destination=$work}
+$invalid=$restore.Clone();$invalid.source='..\Windows';Recovery $invalid -ExpectFailure
+$invalid=$restore.Clone();$invalid.destination=$docs;Recovery $invalid -ExpectFailure
+$invalid=$restore.Clone();$invalid.snapshot=([guid]::NewGuid().ToString('B'));Recovery $invalid -ExpectFailure
+$v=Recovery $restore
+$outFile=Join-Path $v.path $leaf
+if($v.files -ne 1 -or $v.bytes -ne 4MB -or (Get-FileHash -LiteralPath $outFile).Hash -ne $before){throw 'The restored file is not the snapshot version'}
+if((Get-Content -LiteralPath $outFile -Stream cz-marker -Raw) -ne 'extra stream' -or (Get-Acl -LiteralPath $outFile).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access) -ne $expectedAcl){throw 'Restored file stream or Windows permissions changed'}
+if((Get-FileHash -LiteralPath $doc).Hash -ne $liveHash -or (Test-Path -LiteralPath (Join-Path $v.path 'new-after-snapshot.txt'))){throw 'Live file or snapshot boundaries changed'}
+$restore.source='.'
+$all=Recovery $restore
+if((Get-FileHash -LiteralPath (Join-Path $all.path 'live.bin')).Hash -ne $before -or $all.files -lt 2){throw 'Volume-root restore failed'}
+[ordered]@{round=$n;layout=$style;membersBefore=3;lostStatus=($bad.OperationalStatus -join ',');finalHealth=($pool|Get-VirtualDisk).HealthStatus.ToString();replaced=$true;vss=$true;liveHash=$before;restoredHash=(Get-FileHash -LiteralPath $outFile).Hash;liveChangesPreserved=$true;alternateStream=$true;permissions=$true;volumeRestore=$true;guardTests=5}|ConvertTo-Json|Set-Content -LiteralPath 'recovery-results.json' -Encoding utf8

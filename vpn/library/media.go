@@ -251,7 +251,7 @@ func (m *Media) discovery(ctx context.Context, c *net.UDPConn, lan *net.Interfac
 	defer sender.Close()
 	notify := func(mode string) {
 		for _, st := range types {
-			line := "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nNT: " + st + "\r\nNTS: ssdp:" + mode + "\r\nUSN: " + usn(st) + "\r\nCACHE-CONTROL: max-age=1800\r\nLOCATION: " + m.Base + "/description.xml\r\nSERVER: Windows/10 UPnP/1.0 ChaZeumNAS/6.2\r\n\r\n"
+			line := "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nNT: " + st + "\r\nNTS: ssdp:" + mode + "\r\nUSN: " + usn(st) + "\r\nCACHE-CONTROL: max-age=1800\r\nLOCATION: " + m.Base + "/description.xml\r\nSERVER: Windows/10 UPnP/1.0 ChaZeumNAS/6.3\r\n\r\n"
 			_, _ = sender.WriteToUDP([]byte(line), group)
 		}
 	}
@@ -301,7 +301,7 @@ func (m *Media) discovery(ctx context.Context, c *net.UDPConn, lan *net.Interfac
 			if headers["st"] != st && headers["st"] != "ssdp:all" {
 				continue
 			}
-			msg := "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: " + m.Base + "/description.xml\r\nST: " + st + "\r\nUSN: " + usn(st) + "\r\nSERVER: Windows/10 UPnP/1.0 ChaZeumNAS/6.2\r\n\r\n"
+			msg := "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: " + m.Base + "/description.xml\r\nST: " + st + "\r\nUSN: " + usn(st) + "\r\nSERVER: Windows/10 UPnP/1.0 ChaZeumNAS/6.3\r\n\r\n"
 			_, _ = sender.WriteToUDP([]byte(msg), from)
 		}
 	}

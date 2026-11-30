@@ -7,12 +7,12 @@ typedef uint32_t U32; typedef int32_t I32; typedef uint16_t U16; typedef uint8_t
 #define BAD ((H)(N)-1)
 #define HKCU ((H)(N)(I32)0x80000001)
 #define HKLM ((H)(N)(I32)0x80000002)
-#define PRODUCT L"차즘 NAS 6.2"
+#define PRODUCT L"차즘 NAS 6.3"
 #define SRVKEY L"Software\\ChazeumNAS\\SixPreview\\Server"
 #define CLIKEY L"Software\\ChazeumNAS\\SixPreview\\Client"
 int rootpath(T); H brandicon(H inst,int small);
-#define TITLE_SERVER L"Chazeum-NAS_SERVER 6.2.0.1 · 서버용"
-#define TITLE_CLIENT L"Chazeum-NAS_USER 6.2.0.1 · 유저용"
+#define TITLE_SERVER L"Chazeum-NAS_SERVER 6.3.0.0 · 서버용"
+#define TITLE_CLIENT L"Chazeum-NAS_USER 6.3.0.0 · 유저용"
 #define MARK L"ChaZeumNAS5 network account"
 typedef struct {U32 a; U16 b,c; U8 d[8];} Guid;
 typedef struct {H window; U32 msg; uintptr_t wp; N lp; U32 time; I32 x,y; U32 spare;} Msg;

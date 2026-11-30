@@ -19,7 +19,7 @@ import (
 type featurePage struct{ ID, Name, Summary, Folder, Peer string }
 
 var serverPages = []featurePage{
-	{"files", "파일 서버", "Windows 탐색기, iPhone·iPad 파일 앱과 Mac Finder에서 같은 폴더를 엽니다.", "공유할 폴더 또는 드라이브", ""},
+	{"files", "폴더 공유", "폴더를 고르고 Windows 계정을 입력한 뒤 공유를 켜세요.", "공유할 폴더 또는 드라이브", ""},
 	{"media", "미디어 서버", "같은 네트워크의 TV와 오디오에서 영상과 음악을 찾고 재생합니다.", "미디어를 읽을 폴더", ""},
 	{"photos", "사진 서버", "휴대폰에서 올린 원본을 받아 연도와 월별 앨범으로 정리합니다.", "사진 원본과 앨범을 보관할 폴더", ""},
 	{"backup", "백업 서버", "15분마다 받은 파일의 변경 내용을 보관하고, 이전 시점을 새 폴더로 복원합니다.", "이전 버전을 보관할 전용 폴더", "PC와 Mac의 파일을 받을 폴더"},
@@ -28,13 +28,15 @@ var serverPages = []featurePage{
 	{"health", "저장장치 상태", "선택한 드라이브의 여유 공간과 장치가 제공하는 온도·마모·오류를 5분마다 확인합니다.", "감시할 드라이브 또는 폴더 (한 줄에 하나)", ""},
 	{"verify", "백업 복원 점검", "매일 최근 백업에서 파일 하나를 번갈아 복원하고, 다시 읽은 SHA-256을 원본 기록과 비교합니다.", "점검할 백업 보관 폴더", "임시 복원 파일을 둘 폴더"},
 	{"search", "문서 검색 서버", "선택한 폴더의 한글·Word·PDF·텍스트 문서를 이름이나 본문으로 찾습니다.", "문서를 검색할 폴더", ""},
+	{"raid", "RAID 재구축", "미러·패리티 풀의 고장 디스크를 교체하고 Windows 재구축 상태를 확인합니다.", "", ""},
+	{"shadows", "볼륨 스냅샷", "볼륨의 복원 시점을 만들고 이전 파일이나 폴더를 새 위치에 복원합니다.", "", ""},
 }
 var clientPages = []featurePage{
-	{"files", "파일 연결", "서버에 등록한 계정으로 NAS 공유를 열거나 드라이브 문자를 지정합니다.", "", ""},
+	{"files", "NAS에 연결", "서버 주소를 준비하세요. 외부에서 접속할 때는 먼저 기기를 등록하세요.", "", ""},
 	{"backup", "내 PC 백업", "로그인 중 15분마다 이 PC의 폴더를 NAS로 보냅니다. 복원 시점은 서버에서 선택합니다.", "이 PC에서 백업할 폴더", "서버의 CZ-Backup-In 공유"},
 	{"sync", "내 PC 동기화", "로그인 중 1분마다 이 PC와 NAS 폴더를 동기화합니다.", "이 PC의 동기화 폴더", "서버의 CZ-Sync 공유"},
 	{"vpn", "내 기기 등록", "서버 관리자가 발급한 승인 코드로 기기를 등록합니다.", "", ""},
-	{"search", "문서 검색", "Windows 계정으로 연결한 NAS에서 읽을 수 있는 문서를 찾습니다.", "서버의 CZ-Search 공유 폴더", ""},
+	{"search", "문서 검색", "Windows 계정으로 연결한 NAS에서 읽을 수 있는 문서를 찾습니다.", "NAS의 문서 검색 폴더 (CZ-Search)", ""},
 }
 
 const (
@@ -67,15 +69,18 @@ const (
 	resultsID
 	openResultID
 	alertID
+	connectHelpID
+	registerDeviceID
 )
 const doneMessage = 0x8000 + 21
 
 type workDone struct {
-	message string
-	err     error
-	kind    string
-	search  *searchReply
-	folder  string
+	message        string
+	err            error
+	kind           string
+	search         *searchReply
+	folder         string
+	reloadSettings bool
 }
 type dashWindow struct {
 	root                             string
@@ -93,6 +98,7 @@ type dashWindow struct {
 	resultSummary                    string
 	resultFiles                      []string
 	cardBottom                       int
+	transientStatus                  bool
 }
 
 func newDash(root string, st library.Store) *dashWindow {
@@ -127,7 +133,7 @@ func (d *dashWindow) setup() error {
 		style, ex uintptr
 		f         int
 	}
-	items := []widget{{brandID, "STATIC", "차즘 NAS", 0, 0, 1}, {roleID, "STATIC", "", 0, 0, 3}, {disksID, "STATIC", diskText(), 0, 0, 4}, {pageID, "STATIC", "", 0, 0, 2}, {descriptionID, "STATIC", "", 0, 0, 0}, {toggleID, "BUTTON", "서비스 사용", 0x10003, 0, 3}, {folderLabel, "STATIC", "", 0, 0, 3}, {folderID, "EDIT", "", 0x10080, 0x200, 0}, {folderBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {peerLabel, "STATIC", "", 0, 0, 3}, {peerID, "EDIT", "", 0x10080, 0x200, 0}, {peerBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {extraLabel, "STATIC", "", 0, 0, 3}, {accountID, "EDIT", "", 0x10080, 0x200, 0}, {addressID, "COMBOBOX", "", 0x210003, 0, 0}, {applyID, "BUTTON", "설정 저장", 0x10001, 0, 3}, {runID, "BUTTON", "지금 실행", 0x10000, 0, 0}, {actionID, "BUTTON", "", 0x10000, 0, 0}, {snapshotID, "COMBOBOX", "", 0x210003, 0, 4}, {restoreID, "BUTTON", "선택 시점 복원", 0x10000, 0, 0}, {statusID, "STATIC", "", 0, 0, 4}, {helpID, "BUTTON", "사용 안내", 0x10000, 0, 0}, {legacyID, "BUTTON", "", 0x10000, 0, 0}, {refreshID, "BUTTON", "새로 고침", 0x10000, 0, 0}}
+	items := []widget{{brandID, "STATIC", "차즘 NAS", 0, 0, 1}, {roleID, "STATIC", "", 0, 0, 3}, {disksID, "STATIC", diskText(), 0, 0, 4}, {pageID, "STATIC", "", 0, 0, 2}, {descriptionID, "STATIC", "", 0, 0, 0}, {folderLabel, "STATIC", "", 0, 0, 3}, {folderID, "EDIT", "", 0x10080, 0x200, 0}, {folderBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {peerLabel, "STATIC", "", 0, 0, 3}, {peerID, "EDIT", "", 0x10080, 0x200, 0}, {peerBrowse, "BUTTON", "찾아보기", 0x10000, 0, 0}, {extraLabel, "STATIC", "", 0, 0, 3}, {accountID, "EDIT", "", 0x10080, 0x200, 0}, {addressID, "COMBOBOX", "", 0x210003, 0, 0}, {toggleID, "BUTTON", "서비스 사용", 0x10003, 0, 3}, {applyID, "BUTTON", "설정 저장", 0x10001, 0, 3}, {runID, "BUTTON", "지금 실행", 0x10000, 0, 0}, {actionID, "BUTTON", "", 0x10000, 0, 0}, {snapshotID, "COMBOBOX", "", 0x210003, 0, 4}, {restoreID, "BUTTON", "선택 시점 복원", 0x10000, 0, 0}, {statusID, "STATIC", "", 0, 0, 4}, {helpID, "BUTTON", "사용 안내 (F1)", 0x10000, 0, 0}, {legacyID, "BUTTON", "", 0x10000, 0, 0}, {refreshID, "BUTTON", "새로 고침", 0x10000, 0, 0}}
 	for _, w := range items {
 		if w.cls == "BUTTON" && w.id != toggleID {
 			w.style = 0x1000b
@@ -147,6 +153,8 @@ func (d *dashWindow) setup() error {
 		{resultsID, "LISTBOX", "", 0x310101, 0x200, 0},
 		{openResultID, "BUTTON", "선택 문서 열기", 0x1000b, 0, 3},
 		{alertID, "STATIC", "", 0, 0, 4},
+		{connectHelpID, "STATIC", "같은 네트워크에서는 서버 주소로 바로 연결하세요. 밖에서는 ‘내 기기 등록’에서 승인 코드를 먼저 등록하세요.", 0, 0, 0},
+		{registerDeviceID, "BUTTON", "내 기기 등록", 0x1000b, 0, 3},
 	} {
 		if e := d.add(w.id, w.cls, w.name, w.style, w.ex, w.f); e != nil {
 			return e
@@ -159,7 +167,7 @@ func (d *dashWindow) setup() error {
 		which = "서버용"
 		legacy = "계정·공유 관리"
 	}
-	setText(d.controls[roleID], which+"  /  6.2")
+	setText(d.controls[roleID], which+"  /  6.3")
 	setText(d.controls[legacyID], legacy)
 	addresses, _ := net.InterfaceAddrs()
 	for _, a := range addresses {
@@ -187,8 +195,8 @@ func (d *dashWindow) layout() {
 	x := side + 36
 	w := max(200, width-x-32)
 	p := d.pages[d.selected]
-	configurable := server() || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
-	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID} {
+	configurable := (server() && p.ID != "raid" && p.ID != "shadows") || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
+	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID} {
 		show(d.controls[id], false)
 	}
 	d.place(brandID, 58, 21, 145, 38)
@@ -199,13 +207,15 @@ func (d *dashWindow) layout() {
 	}
 	d.place(legacyID, 12, height-84, side-24, 32)
 	d.place(helpID, 12, height-46, side-24, 32)
-	d.place(pageID, x, 23, w-108, 48)
+	d.place(pageID, x, 25, w-108, 44)
 	d.place(refreshID, x+w-94, 27, 94, 33)
 	d.place(descriptionID, x, 73, w, 49)
 	y := 133
 	if configurable {
-		d.place(toggleID, x, y, 148, 31)
-		y += 37
+		if !(server() && p.ID == "files") {
+			d.place(toggleID, x, y, 186, 31)
+			y += 37
+		}
 		d.place(folderLabel, x, y, w, 23)
 		y += 25
 		fieldHeight := 33
@@ -234,8 +244,12 @@ func (d *dashWindow) layout() {
 			}
 			y += 48
 		}
-		d.place(applyID, x, y, 104, 36)
-		xx := x + 114
+		if server() && p.ID == "files" {
+			d.place(toggleID, x, y, w, 30)
+			y += 39
+		}
+		d.place(applyID, x, y, 128, 38)
+		xx := x + 138
 		if slices.Contains([]string{"photos", "backup", "sync", "verify", "health"}, p.ID) {
 			d.place(runID, xx, y, 104, 36)
 			xx += 114
@@ -262,6 +276,11 @@ func (d *dashWindow) layout() {
 		}
 	} else {
 		d.place(actionID, x, y, 170, 40)
+		if p.ID == "files" {
+			d.place(registerDeviceID, x+182, y, 130, 40)
+			d.place(connectHelpID, x, y+52, w, 55)
+			y += 57
+		}
 		y += 58
 	}
 	d.cardBottom = y
@@ -271,9 +290,16 @@ func (d *dashWindow) layout() {
 	if server() && p.ID != "health" && p.ID != "verify" {
 		d.place(alertID, side+25, height-57, width-side-44, 22)
 	}
-	enable(d.controls[applyID], !d.busy)
-	enable(d.controls[runID], !d.busy)
-	enable(d.controls[restoreID], !d.busy)
+	d.lockControls()
+}
+func (d *dashWindow) lockControls() {
+	for _, id := range []int{toggleID, folderID, folderBrowse, healthPathsID, peerID, peerBrowse, accountID, addressID, snapshotID, queryID, resultsID, applyID, runID, restoreID, refreshID, actionID, registerDeviceID} {
+		enable(d.controls[id], !d.busy)
+	}
+	for i := range d.pages {
+		enable(d.controls[100+i], !d.busy)
+	}
+	enable(d.controls[openResultID], !d.busy && len(d.resultFiles) > 0)
 }
 func (d *dashWindow) setStatus(s string) { setText(d.controls[statusID], s) }
 func (d *dashWindow) reload() error {
@@ -282,10 +308,13 @@ func (d *dashWindow) reload() error {
 		return e
 	}
 	d.cfg = cfg
+	d.transientStatus = false
 	p := d.pages[d.selected]
 	f := cfg.Features[p.ID]
 	setText(d.controls[pageID], p.Name)
 	setText(d.controls[descriptionID], p.Summary)
+	setText(d.controls[toggleID], "서비스 사용")
+	setText(d.controls[applyID], "설정 저장")
 	check := uintptr(0)
 	if f.Enabled {
 		check = 1
@@ -317,6 +346,12 @@ func (d *dashWindow) reload() error {
 	setText(d.controls[peerID], f.Peer)
 	setText(d.controls[accountID], f.Account)
 	setText(d.controls[extraLabel], "공유에 접속할 Windows 사용자 계정")
+	if server() && p.ID == "files" {
+		setText(d.controls[folderLabel], "1. 공유할 폴더 또는 드라이브")
+		setText(d.controls[extraLabel], "2. 공유를 사용할 Windows 계정")
+		setText(d.controls[toggleID], "3. 이 폴더의 공유 켜기")
+		setText(d.controls[applyID], "공유 설정 저장")
+	}
 	if p.ID == "media" {
 		setText(d.controls[extraLabel], "TV·오디오와 연결된 서버의 LAN 주소")
 		winSend.Call(d.controls[addressID], 0x14e, ^uintptr(0), 0)
@@ -324,13 +359,18 @@ func (d *dashWindow) reload() error {
 			winSend.Call(d.controls[addressID], 0x14d, ^uintptr(0), uintptr(unsafe.Pointer(wide(f.Address))))
 		}
 	}
-	action := "공유 열기"
+	action := "NAS에 연결"
 	if p.ID == "vpn" {
 		action = "기기 등록·관리"
 	} else if p.ID == "backup" {
 		action = "Mac 도우미 저장"
 	} else if p.ID == "photos" {
 		action = "앨범 폴더 열기"
+	}
+	if p.ID == "raid" {
+		action = "RAID 복구 관리"
+	} else if p.ID == "shadows" {
+		action = "스냅샷 관리"
 	}
 	setText(d.controls[actionID], action)
 	if p.ID == "backup" && server() {
@@ -377,11 +417,15 @@ func (d *dashWindow) status() {
 		}
 		setText(d.controls[alertID], strings.Join(alerts, "  /  "))
 	}
-	if d.busy {
+	if d.busy || d.transientStatus {
 		return
 	}
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
+	if p.ID == "raid" || p.ID == "shadows" {
+		d.setStatus("관리 창을 열어 대상 디스크 또는 볼륨을 직접 선택하세요.")
+		return
+	}
 	if p.ID == "search" && f.Enabled && f.Folder == d.resultFolder && d.resultSummary != "" {
 		d.setStatus(d.resultSummary)
 		return
@@ -397,7 +441,11 @@ func (d *dashWindow) status() {
 				return
 			}
 		}
-		d.setStatus("꺼짐 · 폴더를 선택하고 ‘서비스 사용’을 켠 뒤 저장하세요.")
+		if server() && p.ID == "files" {
+			d.setStatus("아직 공유하지 않고 있어요. 위의 1~3단계를 진행한 뒤 ‘공유 설정 저장’을 누르세요.")
+		} else {
+			d.setStatus("꺼짐 · 폴더를 선택하고 ‘서비스 사용’을 켠 뒤 저장하세요.")
+		}
 		return
 	}
 	host, _ := os.Hostname()
@@ -424,13 +472,14 @@ func (d *dashWindow) startWork(work func() workDone) {
 		return
 	}
 	d.busy = true
-	d.layout()
+	d.lockControls()
 	d.setStatus("작업을 진행하고 있습니다…")
 	h := d.h
 	go func() { d.complete <- work(); winPost.Call(h, doneMessage, 0, 0) }()
 }
 func (d *dashWindow) notifyError(e error) {
 	if e != nil {
+		d.transientStatus = true
 		d.setStatus(e.Error())
 		windows.MessageBox(windows.HWND(d.h), wide(e.Error()), wide("차즘 NAS"), 0x30)
 	}
@@ -438,6 +487,9 @@ func (d *dashWindow) notifyError(e error) {
 func (d *dashWindow) click(id int) {
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
+	if d.busy && id != helpID {
+		return
+	}
 	switch {
 	case id >= 100 && id < 100+len(d.pages):
 		d.selected = id - 100
@@ -467,6 +519,8 @@ func (d *dashWindow) click(id int) {
 		d.notifyError(openPath(filepath.Join(d.root, "사용 안내.txt")))
 	case id == legacyID:
 		d.notifyError(openRole(d.root, "legacy"))
+	case id == registerDeviceID:
+		d.notifyError(openRole(d.root, "settings"))
 	case id == applyID:
 		check, _, _ := winSend.Call(d.controls[toggleID], 0xf0, 0, 0)
 		next := library.Feature{Enabled: check == 1, Folder: strings.TrimSpace(winText(d.controls[folderID])), Peer: strings.TrimSpace(winText(d.controls[peerID])), Account: strings.TrimSpace(winText(d.controls[accountID])), Address: winText(d.controls[addressID])}
@@ -484,10 +538,19 @@ func (d *dashWindow) click(id int) {
 		if p.ID == "media" || p.ID == "vpn" || p.ID == "verify" || p.ID == "health" || !server() {
 			next.Account = ""
 		}
+		if server() && p.ID == "files" && next.Enabled && (next.Folder == "" || next.Account == "") {
+			d.notifyError(errors.New("먼저 공유할 폴더와 공유를 사용할 Windows 계정을 입력하세요."))
+			field := folderID
+			if next.Folder != "" {
+				field = accountID
+			}
+			gui.NewProc("SetFocus").Call(d.controls[field])
+			return
+		}
 		version := d.cfg.Revision
-		d.background(p.ID, func() (string, error) {
+		d.startWork(func() workDone {
 			e := saveFeature(d.root, p.ID, next, version)
-			return "설정을 저장했습니다.", e
+			return workDone{message: "설정을 저장했습니다.", err: e, kind: p.ID, reloadSettings: true}
 		})
 	case id == runID:
 		if p.ID == "search" {
@@ -529,6 +592,10 @@ func (d *dashWindow) click(id int) {
 		}
 	case id == actionID:
 		switch p.ID {
+		case "raid":
+			d.notifyError(openRole(d.root, "raid-panel"))
+		case "shadows":
+			d.notifyError(openRole(d.root, "snapshots-panel"))
 		case "files":
 			d.notifyError(openRole(d.root, "legacy"))
 		case "vpn":
@@ -568,9 +635,26 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case doneMessage:
-		r := <-d.complete
+		var r workDone
+		select {
+		case r = <-d.complete:
+		default:
+			return 0, true
+		}
 		d.busy = false
-		d.notifyError(d.reload())
+		d.lockControls()
+		// Keep typed settings and the real error visible when an operation fails.
+		if r.err != nil {
+			d.notifyError(r.err)
+			return 0, true
+		}
+		// Refresh persisted controls only after saving, not after a search or a routine job.
+		if r.reloadSettings {
+			if e := d.reload(); e != nil {
+				d.notifyError(e)
+				return 0, true
+			}
+		}
 		if r.search != nil && d.cfg.Features["search"].Folder == r.folder && d.cfg.Features["search"].Enabled {
 			d.resultFiles = r.search.Files
 			d.resultFolder = r.folder
@@ -588,9 +672,8 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			}
 			enable(d.controls[openResultID], len(d.resultFiles) > 0)
 		}
-		if r.err != nil {
-			d.notifyError(r.err)
-		} else if d.pages[d.selected].ID == r.kind {
+		if d.pages[d.selected].ID == r.kind {
+			d.transientStatus = true
 			d.setStatus(r.message)
 		}
 		return 0, true
@@ -603,7 +686,7 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		if id == alertID {
 			color = rgb(146, 50, 24)
 		}
-		if id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel {
+		if id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel || id == connectHelpID {
 			bg = rgb(255, 255, 255)
 			brush = stockWhite()
 		}

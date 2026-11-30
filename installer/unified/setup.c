@@ -13,7 +13,7 @@
 #include "payload_hashes.h"
 
 #define PATH_CHARS 32768
-static const WCHAR title[] = L"차즘 NAS 6.2.0.1 통합 설치";
+static const WCHAR title[] = L"차즘 NAS 6.3.0.0 통합 설치";
 
 typedef struct {
     int id;
@@ -42,19 +42,19 @@ static DWORD as_error(HRESULT hr) {
 
 static HRESULT choose_role(HINSTANCE app, const Role **out) {
     const TASKDIALOG_BUTTON buttons[] = {
-        {PAYLOAD_SERVER, L"서버용 설치(&S)\n자료를 보관하고 공유, 백업, 검색과 저장장치 알림을 관리합니다."},
-        {PAYLOAD_USER,   L"사용자용 설치(&U)\nNAS에 접속해 파일을 열고 문서를 검색하거나 이 PC를 백업합니다."}
+        {PAYLOAD_SERVER, L"서버용 설치(&S)\n저장장치를 연결한 PC에 설치합니다. 공유 폴더와 백업을 관리합니다."},
+        {PAYLOAD_USER,   L"사용자용 설치(&U)\n서버에 접속하는 PC에 설치합니다. 공유 파일을 열거나 이 PC를 백업합니다."},
+        {IDCANCEL, L"취소(&C)\n설치하지 않고 이 창을 닫습니다."}
     };
     TASKDIALOGCONFIG dialog = {0};
     dialog.cbSize = sizeof(dialog);
     dialog.hInstance = app;
     dialog.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.pszWindowTitle = title;
     dialog.pszMainIcon = MAKEINTRESOURCEW(SETUP_ICON);
-    dialog.pszMainInstruction = L"이 PC에서 사용할 역할을 선택하세요.";
-    dialog.pszContent = L"선택한 역할만 설치합니다. 설치 시 Windows 관리자 승인이 필요할 수 있습니다.";
-    dialog.pszFooter = L"사용할 드라이브와 폴더는 설치한 뒤 직접 고릅니다.";
+    dialog.pszMainInstruction = L"차즘 NAS를 시작합니다";
+    dialog.pszContent = L"1. 이 PC의 역할을 선택하세요.";
+    dialog.pszFooter = L"2. Windows에서 관리자 승인을 요청하면 내용을 확인하세요.";
     dialog.cButtons = ARRAYSIZE(buttons);
     dialog.pButtons = buttons;
     dialog.nDefaultButton = IDCANCEL;
