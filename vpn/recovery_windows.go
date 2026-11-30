@@ -153,13 +153,13 @@ func recoveryCLI(root string) error {
 	return err
 }
 
-func recoveryPanel(root, mode, selected string) error {
+func recoveryPanel(root, mode, selected string, chooseFolder bool) (*driveRow, error) {
 	if !server() || !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("저장소 복구 화면은 서버 관리자용입니다.")
+		return nil, errors.New("저장소 복구 화면은 서버 관리자용입니다.")
 	}
 	ps, err := powershellPath()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	form := recoveryForm
 	if mode == "drive-panel" || mode == "drive-raid-panel" {
@@ -169,13 +169,29 @@ func recoveryPanel(root, mode, selected string) error {
 	// No console is needed. SW_HIDE also hides the first top-level WinForms window.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Env = append(os.Environ(), "CZ_RECOVERY_APP="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_RECOVERY_PAGE="+mode, "CZ_SELECTED_DISK="+selected)
+	if chooseFolder {
+		cmd.Env = append(cmd.Env, "CZ_DRIVE_CHOOSE_FOLDER=1")
+	} else {
+		cmd.Env = append(cmd.Env, "CZ_DRIVE_CHOOSE_FOLDER=0")
+	}
 	var detail bytes.Buffer
 	cmd.Stderr = &detail
-	if err = cmd.Run(); err != nil {
+	out, err := cmd.Output()
+	if err != nil {
 		if message := strings.TrimSpace(detail.String()); message != "" {
-			return errors.New(message)
+			return nil, errors.New(message)
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	if chooseFolder && len(bytes.TrimSpace(out)) > 0 {
+		var selected struct{ Root, ID string }
+		if err := json.Unmarshal(bytes.TrimSpace(out), &selected); err != nil {
+			return nil, err
+		}
+		if len(selected.Root) != 3 || selected.Root[0] < 'A' || selected.Root[0] > 'Z' || selected.Root[1:] != ":\\" || selected.ID == "" {
+			return nil, errors.New("새 드라이브의 위치를 다시 확인하세요.")
+		}
+		return &driveRow{Type: "volume", Root: selected.Root, ID: selected.ID, Present: true}, nil
+	}
+	return nil, nil
 }

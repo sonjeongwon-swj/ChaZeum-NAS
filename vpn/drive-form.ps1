@@ -61,12 +61,15 @@ $size=New-Object Windows.Forms.NumericUpDown;$size.Name='size';$size.Maximum=838
 AddField $advanced '크기 (GiB)' $size
 $maxHint=Caption '0 = 전체 용량';$maxHint.AutoSize=$true;$maxHint.Margin=New-Object Windows.Forms.Padding(4,6,0,0)
 $advanced.Controls.Add($maxHint)
+$manage=Button 'Windows 디스크 관리';$advanced.Controls.Add($manage)
+$manage.add_Click({Start-Process -FilePath (Join-Path ([Environment]::SystemDirectory) 'mmc.exe') -ArgumentList (Join-Path ([Environment]::SystemDirectory) 'diskmgmt.msc')})
 $advancedRow=$panel.RowCount;AddRow $advanced 0;$advanced.Visible=$false
 $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.WrapContents=$false
 $prepare=Button $(if($raid){'보호 공간 만들기'}else{'디스크 사용 시작'})
 $prepare.Name='apply';$prepare.Enabled=$false;$prepare.BackColor=[Drawing.Color]::FromArgb(24,77,113);$prepare.ForeColor=[Drawing.Color]::White
 $more=Button '세부 설정';$refresh=Button '새로 고침';$close=Button '닫기'
-foreach($b in @($prepare,$more,$refresh,$close)){$actions.Controls.Add($b)}
+$share=Button '공유 폴더 선택';$share.Visible=$false
+foreach($b in @($prepare,$share,$more,$refresh,$close)){$actions.Controls.Add($b)}
 AddRow $actions 46
 $status=New-Object Windows.Forms.TextBox
 $status.Name='status';$status.ReadOnly=$true;$status.Multiline=$true;$status.ScrollBars='Vertical';$status.BackColor=[Drawing.Color]::White
@@ -74,6 +77,7 @@ AddRow $status 56
 $script:proc=$null;$script:operation='';$script:lastRead=[datetime]::MinValue
 $script:request='';$script:lastChoice='';$script:success='';$script:confirmed=$null;$script:filling=$false
 $script:confirming=$false;$script:firstRead=$true;$script:available=$false
+$script:ready=$null;$script:chooseFolder=$false
 
 function CurrentMode {
     if(-not $raid){return 'Standalone'}
@@ -83,7 +87,7 @@ function ModeName([string]$mode){
     switch($mode){'Mirror'{'미러'} 'Parity'{'패리티'} default{'단독 디스크'}}
 }
 function Preview {
-    if($script:filling){return}
+    if($script:filling -or $script:ready){return}
     $chosen=@($list.CheckedItems)
     $plan=Get-DrivePlan @($chosen|ForEach-Object {$_.Size}) (CurrentMode) ([uint64]$size.Value)
     $prepare.Enabled=$script:available -and !$script:confirmed -and !$plan.Problem -and $script:operation -ne 'drive-prepare'
@@ -138,7 +142,7 @@ function FillDisks($inventory){
 }
 $timer=New-Object Windows.Forms.Timer;$timer.Interval=250
 $timer.add_Tick({
-    if($script:confirming){return}
+    if($script:confirming -or $script:ready){return}
     if(!$script:proc){
         if(([datetime]::UtcNow-$script:lastRead).TotalSeconds -ge 15){ReadDrives}
         return
@@ -151,8 +155,18 @@ $timer.add_Tick({
         if($code -ne 0){throw $e}
         $value=$o|ConvertFrom-Json
         if($op -eq 'drive-prepare'){
-            $script:success='준비 완료 · '+$value.drive+'  ·  실제 볼륨 용량 '+(Format-DriveCapacity $value.usableBytes)+'  ·  서버 창에서 공유할 폴더를 고르세요.'
-            $script:available=$false;$status.Text=$script:success;SetWorkState $false;ReadDrives;return
+            $script:ready=$value;$script:available=$false
+            $script:success='준비 완료 · '+$value.drive+'  ·  실제 볼륨 용량 '+(Format-DriveCapacity $value.usableBytes)
+            $status.Text=$script:success
+            $summary.Text=if($raid){'보호 공간을 만들었습니다.'}else{'디스크를 사용할 수 있습니다.'}
+            $detail.Text=$value.drive+'\  ·  공유할 폴더를 직접 고르세요.'
+            $summaryBox.BackColor=[Drawing.Color]::FromArgb(224,243,232)
+            $list.Enabled=$false;$list.AccessibleDescription='적용된 디스크'
+            $prepare.Visible=$false;$refresh.Visible=$false;$more.Visible=$false;$advanced.Visible=$false
+            $panel.RowStyles[$advancedRow].Height=0;$close.Enabled=$true
+            $share.Visible=$env:CZ_DRIVE_CHOOSE_FOLDER -eq '1'
+            if($share.Visible){$share.Focus()|Out-Null}
+            return
         }
         FillDisks $value
         if($script:confirmed){
@@ -183,6 +197,7 @@ $more.add_Click({
     $panel.PerformLayout()
 })
 $refresh.add_Click({ReadDrives});$close.add_Click({$form.Close()})
+$share.add_Click({if($script:ready -and $env:CZ_DRIVE_CHOOSE_FOLDER -eq '1'){$script:chooseFolder=$true;$form.Close()}})
 $prepare.add_Click({
     if(!$script:available -or $script:confirmed -or $script:operation -eq 'drive-prepare'){return}
     $chosen=@($list.CheckedItems)
@@ -202,4 +217,10 @@ $prepare.add_Click({
 })
 $form.add_FormClosing({param($sender,$a) if($script:confirmed -or $script:operation -eq 'drive-prepare'){$a.Cancel=$true}})
 $form.add_Shown({Preview;$timer.Start();ReadDrives})
-try{[void]$form.ShowDialog()}finally{$timer.Dispose();if($script:proc){$script:proc.Dispose()};$form.Dispose()}
+try{
+    [void]$form.ShowDialog()
+    if($script:chooseFolder){
+        $result=@{root=([string]$script:ready.drive+'\');id=[string]$script:ready.volume}
+        [Console]::Out.Write(($result|ConvertTo-Json -Compress))
+    }
+}finally{$timer.Dispose();if($script:proc){$script:proc.Dispose()};$form.Dispose()}

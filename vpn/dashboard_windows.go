@@ -87,6 +87,7 @@ type workDone struct {
 	message        string
 	err            error
 	kind           string
+	preparedDrive  *driveRow
 	search         *searchReply
 	folder         string
 	reloadSettings bool
@@ -332,7 +333,7 @@ func (d *dashWindow) layout() {
 	d.lockControls()
 }
 func (d *dashWindow) lockControls() {
-	for _, id := range []int{toggleID, folderID, folderBrowse, healthPathsID, peerID, peerBrowse, accountID, addressID, snapshotID, queryID, resultsID, applyID, runID, restoreID, refreshID, actionID, registerDeviceID} {
+	for _, id := range []int{toggleID, folderID, folderBrowse, healthPathsID, peerID, peerBrowse, accountID, addressID, snapshotID, queryID, resultsID, applyID, runID, restoreID, refreshID, actionID, registerDeviceID, driveUseID, driveDetailsID, driveListID} {
 		enable(d.controls[id], !d.busy)
 	}
 	for i := range d.pages {
@@ -677,9 +678,9 @@ func (d *dashWindow) click(id int) {
 		switch p.ID {
 		case "drives":
 			if !d.drives.plain {
-				d.notifyError(openRole(d.root, "drive-raid-panel"))
+				d.openDriveSetup("drive-raid-panel", "")
 			} else if r := d.selectedDrive(); r != nil && r.Blank && r.Present && !r.System && !r.Offline && r.ID != "" {
-				d.notifyError(openRole(d.root, "drive-panel", r.ID))
+				d.openDriveSetup("drive-panel", r.ID)
 			}
 		case "raid":
 			d.notifyError(openRole(d.root, "raid-panel"))
@@ -773,6 +774,14 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		// Keep typed settings and the real error visible when an operation fails.
 		if r.err != nil {
 			d.notifyError(r.err)
+			return 0, true
+		}
+		if r.kind == "drive-setup" {
+			d.refreshDrives(true)
+			d.setStatus(d.driveHint())
+			if r.preparedDrive != nil {
+				d.notifyError(d.useDriveRow(r.preparedDrive, true))
+			}
 			return 0, true
 		}
 		// Refresh persisted controls only after saving, not after a search or a routine job.

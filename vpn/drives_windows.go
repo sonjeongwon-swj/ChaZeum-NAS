@@ -308,8 +308,17 @@ func volumeLocation(path string) (string, string, error) {
 	}
 	return windows.UTF16ToString(root[:]), windows.UTF16ToString(guid[:]), nil
 }
+func (d *dashWindow) openDriveSetup(mode, selected string) {
+	root := d.root
+	d.startWork(func() workDone {
+		volume, err := recoveryPanel(root, mode, selected, true)
+		return workDone{kind: "drive-setup", preparedDrive: volume, err: err}
+	})
+}
 func (d *dashWindow) useDrive(pick bool) error {
-	row := d.selectedDrive()
+	return d.useDriveRow(d.selectedDrive(), pick)
+}
+func (d *dashWindow) useDriveRow(row *driveRow, pick bool) error {
 	if row == nil || row.Type != "volume" || row.Offline || !row.Present || row.Root == "" {
 		return errors.New("연결된 볼륨을 먼저 선택하세요.")
 	}

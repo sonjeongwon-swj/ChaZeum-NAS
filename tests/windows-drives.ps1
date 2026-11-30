@@ -21,7 +21,7 @@ function Test-DataDrives {
     $evidence.rawDelta=[uint64]$seen.raw-[uint64]$initial.raw
     if($evidence.rawDelta -ne 12GB){throw "Attached 6GiB + 6GiB; raw space changed by $($evidence.rawDelta)"}
     if((Recovery @{} -Arguments @('library','get')).revision -ne $original.revision){throw 'Read-only hotplug changed saved settings'}
-    $null=Await-State {([CzWindow]::ListRows($board,32) -like ("디스크 "+$one.Number+" * · 빈 디스크")).Count -eq 1} 'automatic disk arrival without a refresh click' 45
+    $null=Await-State {([CzWindow]::ListRows($board,32) -like ("디스크 "+$one.Number+" *빈 디스크")).Count -eq 1} 'automatic disk arrival without a refresh click' 45
     if([CzWindow]::Send([CzWindow]::Item($board,32),0x188,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -ne -1){throw 'A disk was auto-selected'}
     $wrongSize=@{action='drive-prepare';layout='Standalone';disks=@($id);expectedSizes=@(1);gib=0;requestId=[guid]::NewGuid().ToString('N')}
     Recovery $wrongSize -ExpectFailure

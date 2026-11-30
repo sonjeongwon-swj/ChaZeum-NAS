@@ -27,6 +27,14 @@ function Await-State([scriptblock]$test,[string]$why,[int]$seconds=150){
     do{$v=& $test;if($v){return $v};Start-Sleep -Milliseconds 750}while([datetime]::UtcNow -lt $until)
     Get-Process -Name 'ChaZeumVPN','powershell' -ErrorAction SilentlyContinue | Select-Object Id,SessionId,ProcessName,MainWindowTitle | Format-Table | Out-Host
     if('ChaZeumTestDialogs' -as [type]){[ChaZeumTestDialogs]::VisibleText()|ForEach-Object {Write-Host $_}}
+    if('CzWindow' -as [type]) {
+        $board=[CzWindow]::FindWindow('ChaZeumNAS64DashboardServer','차즘 NAS 6.4 · 서버용')
+        if([CzWindow]::IsWindowVisible($board)){Write-Host ('Dashboard: '+[CzWindow]::Read($board,4)+'; '+[CzWindow]::Read($board,21));[CzWindow]::ListRows($board,32)|ForEach-Object {Write-Host $_}}
+        foreach($title in @('차즘 NAS · RAID 쉽게 설정','차즘 NAS · 빈 디스크 처음 쓰기')){
+            $form=[CzRecoveryUI]::ByTitle($title)
+            if([CzWindow]::IsWindowVisible($form)){Write-Host ([CzRecoveryUI]::DialogDetails($form))}
+        }
+    }
     throw "Timed out: $why"
 }
 $n=[int]$env:CZ_TEST_ROUND

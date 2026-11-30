@@ -236,7 +236,8 @@ func run() error {
 		if args[0] == "drive-panel" && len(args) == 2 {
 			selected = args[1]
 		}
-		return recoveryPanel(root, args[0], selected)
+		_, err := recoveryPanel(root, args[0], selected, false)
+		return err
 	case "client-watch":
 		return clientWatch(root)
 	case "library":

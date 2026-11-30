@@ -50,6 +50,9 @@ function Test-PlainSetup($board,$one,$id,$other){
 }
 function Get-PlainPicker($board){
     [CzWindow]::Click($board,34)
+    return (Wait-DrivePicker $board)
+}
+function Wait-DrivePicker($board){
     return (Await-State {$h=[CzWindow]::GetLastActivePopup($board);if($h -ne $board -and [CzWindow]::IsWindowVisible($h) -and [CzRecoveryUI]::DialogDetails($h).Contains('이 볼륨에서 공유할 폴더를 선택하세요.')){return $h}} 'volume-scoped Windows folder chooser' 25)
 }
 function Test-ChooseExistingFolder($board,$root,$folder,$original,$account){
@@ -144,6 +147,12 @@ function Test-EasyRaid {
     $token=[guid]::NewGuid().ToString('N');[IO.File]::WriteAllText($file,$token)
     if([IO.File]::ReadAllText($file) -ne $token){throw 'New protected volume not writable/readable'}
     if($n -eq 1){Save-Window $form 'easy-ready'}
-    [CzRecoveryUI]::Close($form);[CzRecoveryUI]::Close($board)
-    return [ordered]@{round=$n;layout=$expectedMode;disks=$ids.Count;maximumBytes=$limit;actualBytes=$actual;separateFolders=$true;plainShareUI=$true;confirmedInUI=$true;declinedWithoutChange=$true;readWrite=$true;healthy=$true}
+    $before=Recovery @{} -Arguments @('library','get')
+    [CzRecoveryUI]::Button($form,'공유 폴더 선택')
+    $picker=Wait-DrivePicker $board
+    [CzWindow]::Click($picker,2)
+    $null=Await-State {[CzWindow]::IsWindowEnabled($board)} 'cancelled post-setup sharing'
+    if((Recovery @{} -Arguments @('library','get')).revision -ne $before.revision){throw 'Finishing RAID automatically changed sharing'}
+    [CzRecoveryUI]::Close($board)
+    return [ordered]@{round=$n;layout=$expectedMode;disks=$ids.Count;maximumBytes=$limit;actualBytes=$actual;separateFolders=$true;plainShareUI=$true;confirmedInUI=$true;shareAfterSetup=$true;declinedWithoutChange=$true;readWrite=$true;healthy=$true}
 }
