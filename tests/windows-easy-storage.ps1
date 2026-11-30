@@ -64,22 +64,11 @@ function Test-ChooseExistingFolder($board,$root,$folder,$original,$account){
     $null=Await-State {[CzWindow]::IsWindowEnabled($board)} 'cancelled folder selection'
     if((Recovery @{} -Arguments @('library','get')).revision -ne $original.revision){throw 'Cancelling changed the existing share'}
     $picker=Get-PlainPicker $board
-    Add-Type -AssemblyName UIAutomationClient
-    Add-Type -AssemblyName UIAutomationTypes
-    $scope=[Windows.Automation.TreeScope]::Descendants
-    $element=[Windows.Automation.AutomationElement]::FromHandle($picker)
-    $type=[Windows.Automation.AutomationElement]::ControlTypeProperty
-    $tree=$element.FindFirst($scope,[Windows.Automation.PropertyCondition]::new($type,[Windows.Automation.ControlType]::Tree))
-    if(!$tree){throw 'Missing native directory tree'}
-    $itemType=[Windows.Automation.PropertyCondition]::new($type,[Windows.Automation.ControlType]::TreeItem)
-    $top=$tree.FindFirst($scope,$itemType)
-    if($top){
-        $exp=$null
-        if($top.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$exp) -and $exp.Current.ExpandCollapseState -eq 'Collapsed'){$exp.Expand()}
-    }
-    $name=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,[IO.Path]::GetFileName($folder))
-    $child=Await-State {$tree.FindFirst($scope,$name)} 'user-designated existing Korean folder in native picker' 25
-    $child.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $edit=Await-State {
+        [CzRecoveryUI]::Controls($picker,'Edit')|Where-Object {[CzWindow]::IsWindowVisible($_)}|Select-Object -First 1
+    } 'native folder path input' 25
+    [CzRecoveryUI]::Set($edit,$folder)
+    $null=Await-State {[CzRecoveryUI]::Text($edit) -eq $folder -and [CzWindow]::IsWindowEnabled([CzWindow]::Item($picker,1))} 'Korean folder path ready for confirmation' 20
     [CzWindow]::Click($picker,1)
     $null=Await-State {[CzWindow]::Read($board,4) -eq '폴더 공유' -and [CzWindow]::Read($board,8) -eq $folder} 'selected existing folder reaches the share editor'
     if([CzWindow]::Send([CzWindow]::Item($board,6),0xf0,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -ne 0 -or (Recovery @{} -Arguments @('library','get')).revision -ne $original.revision){throw 'Folder was published before explicit save'}

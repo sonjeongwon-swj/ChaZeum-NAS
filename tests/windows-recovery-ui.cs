@@ -30,7 +30,8 @@ public static class CzRecoveryUI {
         EnumChildWindows(form,delegate(IntPtr h,IntPtr unused) {
             var cls=new StringBuilder(256);
             GetClassName(h,cls,cls.Capacity);
-            if(cls.ToString().IndexOf("."+type+".",StringComparison.OrdinalIgnoreCase)>=0) controls.Add(h);
+            string name=cls.ToString();
+            if(name.Equals(type,StringComparison.OrdinalIgnoreCase) || name.IndexOf("."+type+".",StringComparison.OrdinalIgnoreCase)>=0) controls.Add(h);
             return true;
         },IntPtr.Zero);
         controls.Sort(delegate(IntPtr a,IntPtr b) {
