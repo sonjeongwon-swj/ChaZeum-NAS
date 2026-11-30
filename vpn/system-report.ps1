@@ -33,7 +33,7 @@ if($svc){
     $hv='관리 서비스 중지'
     if($svc.Status -eq 'Running'){
         try{
-            $vms=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter "Caption='Virtual Machine'"|ForEach-Object {
+            $vms=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem|Where-Object {$_.Name -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'}|ForEach-Object {
                 $state=switch([int]$_.EnabledState){2{'실행 중'} 3{'꺼짐'} 6{'저장됨'} 9{'일시 중지'} default{[string]$_.EnabledState}}
                 [ordered]@{name=$_.ElementName;state=$state}
             })

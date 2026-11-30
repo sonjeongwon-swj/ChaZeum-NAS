@@ -192,6 +192,7 @@ jobs:
           name: ChaZeum-NAS-6.4.0.2-unsigned-QA
           path: candidate
       - name: Test server role, new features, access rights and reinstall on a fresh Windows VM
+        id: server
         shell: pwsh
         run: |
           . ./tests/windows-hostname-fixture.ps1
@@ -204,9 +205,10 @@ jobs:
         shell: pwsh
         run: |
           $env:CZ_LAYOUT_DPI=[string]@(96,120,144,192)[([int]$env:CZ_TEST_ROUND-1)%4]
-          & ./ui-probe/layout-test.exe -test.run '^TestDashboardScale$' -test.v | Tee-Object -FilePath layout-native.txt
+          & ./ui-probe/layout-test.exe '-test.run=^TestDashboardScale$' '-test.v' | Tee-Object -FilePath layout-native.txt
           if($LASTEXITCODE){exit $LASTEXITCODE}
       - name: Reconstruct a failed Windows mirror or parity member and recover an earlier VSS volume
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         shell: pwsh
         run: ./tests/windows-recovery.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
