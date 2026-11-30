@@ -44,7 +44,12 @@ for s in ['Server','Client']:
  def resource(typ,lang,ident=1):
   pos=child(child(child(0,typ),ident),lang);r,l=pair(root+pos);return b[off(r):off(r)+l]
  m=ET.fromstring(resource(24,0));level=m.find('.//{urn:schemas-microsoft-com:asm.v3}requestedExecutionLevel');assert level.get('level')==('requireAdministrator' if s=='Server' else 'asInvoker')
- v=resource(16,0x412);idx=v.index(bytes.fromhex('bd04effe'));assert struct.unpack_from('<I',v,idx+8)[0]==0x60003 and struct.unpack_from('<I',v,idx+12)[0]==0 and '6.4.0.0'.encode('utf-16le') in v
+ v=resource(16,0x412);idx=v.index(bytes.fromhex('bd04effe'))
+ version=(R/'release/VERSION').read_text().strip()
+ major,minor,patch,revision=map(int,version.split('.'))
+ expected_version=(major<<16|minor,patch<<16|revision)
+ assert struct.unpack_from('<II',v,idx+8)==expected_version and struct.unpack_from('<II',v,idx+16)==expected_version
+ assert version.encode('utf-16le') in v
  assert p.name.encode('utf-16le') in v
  ico=(R/'brand'/f'{role}.ico').read_bytes();group=resource(14,0,101);assert group[:6]==ico[:6]
  num=struct.unpack_from('<H',ico,4)[0];assert num==9 and len(group)==6+14*num
