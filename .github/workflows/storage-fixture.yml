@@ -22,7 +22,22 @@ jobs:
           if(@($images | Where-Object { $_.Physical.CanPool }).Count -ne 4){throw 'The four blank fixture members must be poolable'}
           $ss=@(Get-StorageSubSystem | Where-Object FriendlyName -like 'Windows Storage*')
           if($ss.Count -ne 1){throw 'No unique Storage Spaces subsystem'}
+          $spare=$images[3]
+          $osDisk=Get-Disk -Number $spare.Number
+          Write-Host "spare disk unique ID matches PhysicalDisk: $($osDisk.UniqueId -eq $spare.Physical.UniqueId), partition count=$($osDisk.NumberOfPartitions)"
           $pool=New-StoragePool -FriendlyName ('CZ-Probe-'+[guid]::NewGuid().ToString('N')) -StorageSubsystemUniqueId $ss[0].UniqueId -PhysicalDisks @($images[0].Physical,$images[1].Physical,$images[2].Physical)
           $v=New-VirtualDisk -StoragePoolUniqueId $pool.UniqueId -FriendlyName 'CZ-Probe-Mirror' -Size 2GB -ResiliencySettingName Mirror -ProvisioningType Fixed -NumberOfColumns 1
           $v | Format-Table FriendlyName,ResiliencySettingName,HealthStatus
           if($v.HealthStatus -ne 'Healthy'){throw 'No healthy test mirror'}
+          $vdDisk=$v | Get-Disk
+          if($vdDisk.IsBoot -or $vdDisk.IsSystem -or $vdDisk.PartitionStyle -ne 'RAW'){throw 'Unexpected virtual disk'}
+          $p=$vdDisk | Initialize-Disk -PartitionStyle GPT -PassThru | New-Partition -UseMaximumSize -AssignDriveLetter
+          $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel CZProbe -Confirm:$false | Out-Null
+          $sv=Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{Volume=($p.DriveLetter+':\');Context='ClientAccessible'}
+          if($sv.ReturnValue -ne 0){throw "VSS error $($sv.ReturnValue)"}
+          $used=@($v | Get-PhysicalDisk)
+          $member=@($images|Where-Object {$_.Physical.UniqueId -in $used.UniqueId})[0]
+          Dismount-DiskImage -ImagePath $member.Path
+          Start-Sleep -Seconds 3
+          $pool|Get-PhysicalDisk|ForEach-Object {Write-Host ("member health={0} status={1} usage={2}" -f $_.HealthStatus,($_.OperationalStatus -join ','),$_.Usage)}
+          $pool|Get-VirtualDisk|ForEach-Object {Write-Host ("degraded volume health={0}, status={1}" -f $_.HealthStatus,($_.OperationalStatus -join ','))}
