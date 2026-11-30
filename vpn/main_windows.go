@@ -231,8 +231,12 @@ func run() error {
 		return dashboard(root)
 	case "recovery":
 		return recoveryCLI(root)
-	case "drive-panel", "raid-panel", "snapshots-panel":
-		return recoveryPanel(root, args[0])
+	case "drive-panel", "drive-raid-panel", "raid-panel", "snapshots-panel":
+		selected := ""
+		if args[0] == "drive-panel" && len(args) == 2 {
+			selected = args[1]
+		}
+		return recoveryPanel(root, args[0], selected)
 	case "client-watch":
 		return clientWatch(root)
 	case "library":
@@ -313,7 +317,7 @@ func run() error {
 }
 func main() {
 	if e := run(); e != nil {
-		if len(os.Args) < 2 || os.Args[1] == "install" || os.Args[1] == "dashboard" || os.Args[1] == "settings" || os.Args[1] == "uninstall" || os.Args[1] == "drive-panel" || os.Args[1] == "raid-panel" || os.Args[1] == "snapshots-panel" {
+		if len(os.Args) < 2 || os.Args[1] == "install" || os.Args[1] == "dashboard" || os.Args[1] == "settings" || os.Args[1] == "uninstall" || os.Args[1] == "drive-raid-panel" || os.Args[1] == "drive-panel" || os.Args[1] == "raid-panel" || os.Args[1] == "snapshots-panel" {
 			pop(e.Error())
 		} else {
 			fmt.Fprintln(os.Stderr, e)

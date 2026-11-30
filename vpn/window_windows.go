@@ -132,11 +132,11 @@ func chooseFolderAt(owner uintptr, title, start string) string {
 func openPath(path string) error {
 	return windows.ShellExecute(0, wide("open"), wide(path), nil, nil, 1)
 }
-func openRole(root, action string) error {
+func openRole(root, action string, arguments ...string) error {
 	if action == "legacy" {
 		return openPath(filepath.Join(root, desktopName()))
 	}
-	return windows.ShellExecute(0, wide("open"), wide(filepath.Join(root, "ChaZeumVPN.exe")), wide(action), wide(root), 1)
+	return windows.ShellExecute(0, wide("open"), wide(filepath.Join(root, "ChaZeumVPN.exe")), wide(windows.ComposeCommandLine(append([]string{action}, arguments...))), wide(root), 1)
 }
 func diskText() string {
 	mask, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetLogicalDrives").Call()

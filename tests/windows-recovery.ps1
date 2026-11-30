@@ -32,7 +32,8 @@ function Await-State([scriptblock]$test,[string]$why,[int]$seconds=150){
 $n=[int]$env:CZ_TEST_ROUND
 $style=if($n%2){'Mirror'}else{'Parity'}
 . "$PSScriptRoot/windows-drives.ps1"
-if($n -eq 1){. "$PSScriptRoot/windows-recovery-ui.ps1"}
+. "$PSScriptRoot/windows-recovery-ui.ps1"
+. "$PSScriptRoot/windows-easy-storage.ps1"
 $driveEvidence=Test-DataDrives
 $images=@(New-RecoveryDiskImages)
 if($images.Count -ne 4 -or @($images|Where-Object {$_.Physical.CanPool}).Count -ne 4){throw 'Four separate blank disks required'}
@@ -142,3 +143,4 @@ if($again.policy.snapshot -ne $automatic.snapshot -or $again.policy.hours -ne 1 
 $off=Recovery @{action='snapshot-policy';volume=$volume[0].id;hours=0}
 if($off.policy.hours -ne 0 -or $snap.id -notin $off.snapshots.id){throw 'Disabling the schedule lost a manual restore point'}
 [ordered]@{round=$n;guiRAID=$guiRAID;guiSnapshot=$guiSnapshot;layout=$style;membersBefore=3;scheduled=$true;scheduledRestart=$true;lostStatus=($bad.OperationalStatus -join ',');finalHealth=($pool|Get-VirtualDisk).HealthStatus.ToString();replaced=$true;vss=$true;liveHash=$before;restoredHash=(Get-FileHash -LiteralPath $outFile).Hash;liveChangesPreserved=$true;alternateStream=$true;permissions=$true;volumeRestore=$true;guardTests=5}|ConvertTo-Json|Set-Content -LiteralPath 'recovery-results.json' -Encoding utf8
+Test-EasyRaid | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath 'easy-storage-results.json' -Encoding utf8

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -31,14 +32,16 @@ type driveResult struct {
 	err       error
 }
 type driveView struct {
-	updates          chan driveResult
-	rows             []driveRow
-	loading, pending bool
-	last             time.Time
-	status           string
-	space            chan string
-	spaceBusy        bool
-	lastSpace        time.Time
+	inventory                       driveInventory
+	plain, details, renderedDetails bool
+	updates                         chan driveResult
+	rows                            []driveRow
+	loading, pending                bool
+	last                            time.Time
+	status                          string
+	space                           chan string
+	spaceBusy                       bool
+	lastSpace                       time.Time
 }
 
 func (d *dashWindow) refreshDiskSpace(force bool) {
@@ -129,6 +132,141 @@ func driveLabel(row driveRow) string {
 	}
 	return fmt.Sprintf("%s  ·  %s  ·  %s", name, mode, capacity(row.Size)) + state
 }
+func (d *dashWindow) changeDriveView() {
+	d.renderDriveRows()
+	d.layout()
+	d.transientStatus = false
+	d.status()
+	if d.drives.plain {
+		gui.NewProc("SetFocus").Call(d.controls[driveListID])
+	}
+}
+
+func (d *dashWindow) layoutDrives(x, y, w, height int) int {
+	row := d.selectedDrive()
+	if d.drives.plain {
+		setText(d.controls[pageID], "디스크 그대로 쓰기")
+		setText(d.controls[descriptionID], "사용할 드라이브를 고르세요. 파일이 있는 디스크는 바로 열거나 공유할 폴더를 선택할 수 있습니다.")
+		setText(d.controls[driveUseID], "‹ 디스크 홈")
+		d.place(driveUseID, x, y, 114, 34)
+		y += 45
+	} else {
+		p := d.pages[d.selected]
+		setText(d.controls[pageID], p.Name)
+		setText(d.controls[descriptionID], p.Summary)
+		setText(d.controls[driveUseID], "디스크 그대로 쓰기")
+		setText(d.controls[actionID], "여러 디스크로 보호하기 (RAID)")
+		if w >= 456 {
+			half := (w - 14) / 2
+			d.place(driveUseID, x, y, half, 43)
+			d.place(actionID, x+half+14, y, w-half-14, 43)
+			d.place(driveUseHintID, x+3, y+48, half-3, 23)
+			d.place(driveProtectHintID, x+half+17, y+48, w-half-17, 23)
+			y += 81
+		} else {
+			d.place(driveUseID, x, y, w, 36)
+			d.place(actionID, x, y+43, w, 36)
+			y += 88
+		}
+	}
+	d.place(driveTotalsID, x, y, w, 30)
+	y += 35
+	listHeight := max(63, min(201, height-y-180))
+	d.place(driveListID, x, y, w, listHeight)
+	y += listHeight + 10
+	if d.drives.plain {
+		if row != nil && row.Blank {
+			setText(d.controls[actionID], "이 빈 디스크 준비")
+			d.place(actionID, x, y, min(w, 185), 37)
+		} else {
+			d.place(driveFolderID, x, y, min(w, 143), 37)
+			d.place(driveOpenID, x+150, y, 98, 37)
+		}
+	} else {
+		label := "모든 장치 보기"
+		if d.drives.details {
+			label = "사용할 디스크만 보기"
+		}
+		setText(d.controls[driveDetailsID], label)
+		d.place(driveDetailsID, x, y, min(w, 180), 32)
+	}
+	return y + 47
+}
+
+func (d *dashWindow) driveHint() string {
+	if d.drives.status != "" {
+		return d.drives.status
+	}
+	if !d.drives.plain {
+		return ""
+	}
+	if r := d.selectedDrive(); r != nil {
+		if r.Blank {
+			return "처음 쓰는 빈 디스크입니다. 준비가 끝나면 공유할 폴더를 고를 수 있습니다."
+		}
+		return "공유할 폴더와 사용할 Windows 계정은 직접 선택합니다."
+	}
+	if len(d.drives.rows) == 0 {
+		return "사용할 데이터 디스크를 연결하면 여기에 표시됩니다."
+	}
+	return "목록에서 사용할 디스크를 선택하세요."
+}
+
+func simpleDrive(row driveRow) bool {
+	if !row.Present || row.System || row.Offline {
+		return false
+	}
+	return row.Type == "volume" && row.Root != "" || row.Type == "disk" && row.Blank && row.ID != ""
+}
+
+func simpleDriveLabel(row driveRow) string {
+	if row.Blank {
+		return fmt.Sprintf("디스크 %d  %s  ·  %s  ·  빈 디스크", row.Number, row.Name, capacity(row.Size))
+	}
+	name := row.Name
+	if name == "" {
+		name = "데이터 드라이브"
+	}
+	return fmt.Sprintf("%s   %s  ·  %s  ·  %s 여유", row.Root, name, capacity(row.Size), capacity(row.Free))
+}
+
+func (d *dashWindow) renderDriveRows() {
+	box := d.controls[driveListID]
+	if box == 0 {
+		return
+	}
+	selected := d.selectedDrive()
+	var rows []driveRow
+	detailed := d.drives.details && !d.drives.plain
+	for _, r := range d.drives.inventory.Rows {
+		if detailed || simpleDrive(r) {
+			rows = append(rows, r)
+		}
+	}
+	if slices.Equal(rows, d.drives.rows) && detailed == d.drives.renderedDetails {
+		return
+	}
+	d.drives.renderedDetails = detailed
+	scroll, _, _ := winSend.Call(box, 0x18e, 0, 0)
+	winSend.Call(box, 0xb, 0, 0)
+	winSend.Call(box, 0x184, 0, 0)
+	d.drives.rows = rows
+	for i, r := range rows {
+		label := simpleDriveLabel(r)
+		if detailed {
+			label = driveLabel(r)
+		}
+		winSend.Call(box, 0x180, 0, uintptr(unsafe.Pointer(wide(label))))
+		if selected != nil && r.ID != "" && strings.EqualFold(r.ID, selected.ID) && r.Type == selected.Type {
+			winSend.Call(box, 0x186, uintptr(i), 0)
+		}
+	}
+	if scroll < uintptr(len(rows)) {
+		winSend.Call(box, 0x197, scroll, 0)
+	}
+	winSend.Call(box, 0xb, 1, 0)
+	gui.NewProc("InvalidateRect").Call(box, 0, 1)
+}
 func (d *dashWindow) finishDrives() {
 	var result driveResult
 	select {
@@ -138,31 +276,19 @@ func (d *dashWindow) finishDrives() {
 	}
 	d.drives.loading = false
 	d.drives.last = time.Now()
-	selected := d.selectedDrive()
-	box := d.controls[driveListID]
-	winSend.Call(box, 0xb, 0, 0)
-	winSend.Call(box, 0x184, 0, 0)
-	d.drives.rows = nil
+	d.drives.inventory = result.inventory
+	d.drives.status = ""
 	if result.err != nil {
 		d.drives.status = result.err.Error()
 		setText(d.controls[driveTotalsID], "디스크 용량을 확인할 수 없습니다.")
 	} else {
 		inv := result.inventory
-		d.drives.rows = inv.Rows
-		for i, row := range inv.Rows {
-			winSend.Call(box, 0x180, 0, uintptr(unsafe.Pointer(wide(driveLabel(row)))))
-			if selected != nil && row.ID != "" && strings.EqualFold(row.ID, selected.ID) && row.Type == selected.Type {
-				winSend.Call(box, 0x186, uintptr(i), 0)
-			}
-		}
-		setText(d.controls[driveTotalsID], fmt.Sprintf("데이터 디스크 %s   ·   마운트한 볼륨 %s   ·   여유 %s", capacity(inv.Raw), capacity(inv.Usable), capacity(inv.Free)))
-		d.drives.status = "연결된 디스크를 확인했습니다. 빈 디스크는 단독·미러·패리티 중에서 준비할 수 있습니다."
+		setText(d.controls[driveTotalsID], fmt.Sprintf("데이터 디스크 %s   ·   사용 중인 볼륨 %s   ·   여유 %s", capacity(inv.Raw), capacity(inv.Usable), capacity(inv.Free)))
 	}
-	winSend.Call(box, 0xb, 1, 0)
-	gui.NewProc("InvalidateRect").Call(box, 0, 1)
-	d.driveButtons()
+	d.renderDriveRows()
 	if d.pages[d.selected].ID == "drives" {
-		d.setStatus(d.drives.status)
+		d.layout()
+		d.setStatus(d.driveHint())
 	}
 	again := d.drives.pending
 	d.drives.pending = false

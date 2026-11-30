@@ -25,6 +25,9 @@ var recoveryStorage string
 //go:embed recovery-form.ps1
 var recoveryForm string
 
+//go:embed drive-plan.ps1
+var drivePlan string
+
 //go:embed drive-storage.ps1
 var driveStorage string
 
@@ -32,19 +35,20 @@ var driveStorage string
 var driveForm string
 
 type recoveryRequest struct {
-	Disks       []string `json:"disks,omitempty"`
-	Layout      string   `json:"layout,omitempty"`
-	Gib         uint64   `json:"gib,omitempty"`
-	RequestID   string   `json:"requestId,omitempty"`
-	Action      string   `json:"action"`
-	Hours       *int     `json:"hours,omitempty"`
-	Pool        string   `json:"pool"`
-	Failed      string   `json:"failed"`
-	Spare       string   `json:"spare"`
-	Volume      string   `json:"volume"`
-	Snapshot    string   `json:"snapshot"`
-	Source      string   `json:"source"`
-	Destination string   `json:"destination"`
+	Disks         []string `json:"disks,omitempty"`
+	ExpectedSizes []uint64 `json:"expectedSizes,omitempty"`
+	Layout        string   `json:"layout,omitempty"`
+	Gib           uint64   `json:"gib,omitempty"`
+	RequestID     string   `json:"requestId,omitempty"`
+	Action        string   `json:"action"`
+	Hours         *int     `json:"hours,omitempty"`
+	Pool          string   `json:"pool"`
+	Failed        string   `json:"failed"`
+	Spare         string   `json:"spare"`
+	Volume        string   `json:"volume"`
+	Snapshot      string   `json:"snapshot"`
+	Source        string   `json:"source"`
+	Destination   string   `json:"destination"`
 }
 
 func storageProvider(parent context.Context, vault string, r recoveryRequest) ([]byte, error) {
@@ -60,7 +64,7 @@ func storageProvider(parent context.Context, vault string, r recoveryRequest) ([
 	defer cancel()
 	program := recoveryStorage
 	if r.Action == "drive-list" || r.Action == "drive-prepare" {
-		program = driveStorage + "\n" + program
+		program = drivePlan + "\n" + driveStorage + "\n" + program
 	}
 	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", program)
 	cmd.Stdin = bytes.NewReader(raw)
@@ -149,7 +153,7 @@ func recoveryCLI(root string) error {
 	return err
 }
 
-func recoveryPanel(root, mode string) error {
+func recoveryPanel(root, mode, selected string) error {
 	if !server() || !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("저장소 복구 화면은 서버 관리자용입니다.")
 	}
@@ -158,13 +162,13 @@ func recoveryPanel(root, mode string) error {
 		return err
 	}
 	form := recoveryForm
-	if mode == "drive-panel" {
-		form = driveForm
+	if mode == "drive-panel" || mode == "drive-raid-panel" {
+		form = drivePlan + "\n" + driveForm
 	}
 	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-STA", "-Command", form)
 	// No console is needed. SW_HIDE also hides the first top-level WinForms window.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
-	cmd.Env = append(os.Environ(), "CZ_RECOVERY_APP="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_RECOVERY_PAGE="+mode)
+	cmd.Env = append(os.Environ(), "CZ_RECOVERY_APP="+filepath.Join(root, "ChaZeumVPN.exe"), "CZ_RECOVERY_PAGE="+mode, "CZ_SELECTED_DISK="+selected)
 	var detail bytes.Buffer
 	cmd.Stderr = &detail
 	if err = cmd.Run(); err != nil {

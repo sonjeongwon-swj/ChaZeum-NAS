@@ -95,7 +95,7 @@ func (d *dashWindow) drawButton(param uintptr) bool {
 			border = bg
 			fg = white
 		}
-	} else if id == applyID || id == actionID && !server() || id == runID && d.pages[d.selected].ID == "search" {
+	} else if id == driveFolderID || id == driveUseID && !d.drives.plain || id == applyID || id == actionID && !server() || id == runID && d.pages[d.selected].ID == "search" {
 		bg, border, fg = actionBlue, actionBlue, white
 	}
 	if item.State&1 != 0 {

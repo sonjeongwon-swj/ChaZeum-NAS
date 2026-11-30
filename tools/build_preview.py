@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as temp:
         res=t/role;res.mkdir();build.resource(res,role=='Server')
         syso=vpn/'version_windows_amd64.syso';go_resource_object(res/'resource.obj',syso)
         try:
-            out=(args.output/f'Chazeum-NAS_{r}_6.4.0.0.exe').resolve()
+            out=(args.output/f'Chazeum-NAS_{r}_6.4.0.1.exe').resolve()
             subprocess.run([go,'build','-trimpath','-buildvcs=false','-ldflags',f'-s -w -H=windowsgui -X main.role={role}','-o',out,'.'],cwd=vpn,env={**os.environ,'CGO_ENABLED':'0','GOOS':'windows','GOARCH':'amd64'},check=True)
             b=out.read_bytes()
             assert pe_resources(b)==pe_resources(desktop.read_bytes()),'Windows installer resource mismatch'

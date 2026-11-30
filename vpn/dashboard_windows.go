@@ -30,7 +30,7 @@ var serverPages = []featurePage{
 	{"search", "문서 검색 서버", "선택한 폴더의 한글·Word·PDF·텍스트 문서를 이름이나 본문으로 찾습니다.", "문서를 검색할 폴더", ""},
 	{"raid", "RAID 재구축", "미러·패리티 풀의 고장 디스크를 교체하고 Windows 재구축 상태를 확인합니다.", "", ""},
 	{"shadows", "볼륨 스냅샷", "볼륨의 복원 시점을 만들고 이전 파일이나 폴더를 새 위치에 복원합니다.", "", ""},
-	{"drives", "연결된 디스크", "디스크를 연결하거나 분리하면 목록이 바뀝니다. 볼륨을 선택하면 파일을 열거나 공유할 폴더를 고를 수 있습니다.", "", ""},
+	{"drives", "연결된 디스크", "기존 디스크의 폴더를 공유하거나, 빈 디스크를 모아 고장에 대비할 수 있습니다.", "", ""},
 }
 var clientPages = []featurePage{
 	{"files", "NAS에 연결", "서버 주소를 준비하세요. 외부에서 접속할 때는 먼저 기기를 등록하세요.", "", ""},
@@ -76,6 +76,10 @@ const (
 	driveOpenID
 	driveFolderID
 	driveTotalsID
+	driveUseID
+	driveDetailsID
+	driveUseHintID
+	driveProtectHintID
 )
 const doneMessage = 0x8000 + 21
 
@@ -173,9 +177,13 @@ func (d *dashWindow) setup() error {
 		{connectHelpID, "STATIC", "같은 네트워크에서는 서버 주소로 바로 연결하세요. 밖에서는 ‘내 기기 등록’에서 승인 코드를 먼저 등록하세요.", 0, 0, 0},
 		{registerDeviceID, "BUTTON", "내 기기 등록", 0x1000b, 0, 3},
 		{driveListID, "LISTBOX", "", 0x310101, 0x200, 0},
-		{driveOpenID, "BUTTON", "볼륨 열기", 0x1000b, 0, 3},
+		{driveOpenID, "BUTTON", "파일 열기", 0x1000b, 0, 3},
 		{driveFolderID, "BUTTON", "공유 폴더 선택", 0x1000b, 0, 3},
 		{driveTotalsID, "STATIC", "", 0, 0, 3},
+		{driveUseID, "BUTTON", "디스크 그대로 쓰기", 0x1000b, 0, 3},
+		{driveDetailsID, "BUTTON", "모든 장치 보기", 0x1000b, 0, 4},
+		{driveUseHintID, "STATIC", "기존 파일을 열고 폴더를 공유합니다.", 0, 0, 4},
+		{driveProtectHintID, "STATIC", "빈 디스크 2개 이상으로 시작합니다.", 0, 0, 4},
 	} {
 		if e := d.add(w.id, w.cls, w.name, w.style, w.ex, w.f); e != nil {
 			return e
@@ -217,14 +225,18 @@ func (d *dashWindow) layout() {
 	w := max(200, width-x-32)
 	p := d.pages[d.selected]
 	configurable := (server() && p.ID != "raid" && p.ID != "shadows" && p.ID != "drives") || p.ID == "backup" || p.ID == "sync" || p.ID == "search"
-	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID, driveListID, driveOpenID, driveFolderID, driveTotalsID} {
+	for _, id := range []int{toggleID, folderLabel, folderID, folderBrowse, peerLabel, peerID, peerBrowse, extraLabel, accountID, addressID, applyID, runID, actionID, snapshotID, restoreID, healthPathsID, queryID, resultsID, openResultID, alertID, connectHelpID, registerDeviceID, driveListID, driveOpenID, driveFolderID, driveTotalsID, driveUseID, driveDetailsID, driveUseHintID, driveProtectHintID} {
 		show(d.controls[id], false)
 	}
 	d.place(brandID, 58, 21, 145, 38)
 	d.place(roleID, 22, 65, 182, 24)
 	step := max(27, min(43, (height-194)/len(d.pages)))
 	for i := range d.pages {
-		d.place(100+i, 12, 106+i*step, side-24, step-3)
+		position := i
+		if server() {
+			position = (i + 1) % len(d.pages)
+		}
+		d.place(100+i, 12, 106+position*step, side-24, step-3)
 	}
 	d.place(legacyID, 12, height-84, side-24, 32)
 	d.place(helpID, 12, height-46, side-24, 32)
@@ -296,15 +308,7 @@ func (d *dashWindow) layout() {
 			enable(d.controls[openResultID], len(d.resultFiles) > 0)
 		}
 	} else if p.ID == "drives" {
-		d.place(driveTotalsID, x, y, w, 38)
-		y += 43
-		listHeight := max(66, min(195, height-y-208))
-		d.place(driveListID, x, y, w, listHeight)
-		y += listHeight + 12
-		d.place(driveOpenID, x, y, 92, 36)
-		d.place(driveFolderID, x+99, y, 128, 36)
-		d.place(actionID, x+234, y, 145, 36)
-		y += 49
+		y = d.layoutDrives(x, y, w, height)
 	} else {
 		d.place(actionID, x, y, 170, 40)
 		if p.ID == "files" {
@@ -408,7 +412,7 @@ func (d *dashWindow) reload() error {
 		action = "앨범 폴더 열기"
 	}
 	if p.ID == "drives" {
-		action = "빈 디스크 준비"
+		action = "여러 디스크로 보호하기 (RAID)"
 		d.refreshDrives(true)
 	} else if p.ID == "raid" {
 		action = "RAID 복구 관리"
@@ -474,7 +478,7 @@ func (d *dashWindow) status() {
 	p := d.pages[d.selected]
 	f := d.cfg.Features[p.ID]
 	if p.ID == "drives" {
-		d.setStatus(d.drives.status)
+		d.setStatus(d.driveHint())
 		return
 	}
 	if p.ID == "raid" || p.ID == "shadows" {
@@ -548,6 +552,10 @@ func (d *dashWindow) click(id int) {
 	switch {
 	case id >= 100 && id < 100+len(d.pages):
 		d.selected = id - 100
+		if d.pages[d.selected].ID == "drives" {
+			d.drives.plain = false
+			d.renderDriveRows()
+		}
 		d.notifyError(d.reload())
 		return
 	case id == folderBrowse || id == peerBrowse:
@@ -568,6 +576,12 @@ func (d *dashWindow) click(id int) {
 				setText(d.controls[target], dir)
 			}
 		}
+	case id == driveUseID && p.ID == "drives":
+		d.drives.plain = !d.drives.plain
+		d.changeDriveView()
+	case id == driveDetailsID && p.ID == "drives":
+		d.drives.details = !d.drives.details
+		d.changeDriveView()
 	case id == driveOpenID || id == driveFolderID:
 		d.notifyError(d.useDrive(id == driveFolderID))
 	case id == refreshID:
@@ -662,7 +676,11 @@ func (d *dashWindow) click(id int) {
 	case id == actionID:
 		switch p.ID {
 		case "drives":
-			d.notifyError(openRole(d.root, "drive-panel"))
+			if !d.drives.plain {
+				d.notifyError(openRole(d.root, "drive-raid-panel"))
+			} else if r := d.selectedDrive(); r != nil && r.Blank && r.Present && !r.System && !r.Offline && r.ID != "" {
+				d.notifyError(openRole(d.root, "drive-panel", r.ID))
+			}
 		case "raid":
 			d.notifyError(openRole(d.root, "raid-panel"))
 		case "shadows":
@@ -711,11 +729,18 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		return 0, true
 	case 0x111:
 		if int(w&0xffff) == driveListID && w>>16 == 1 {
-			d.driveButtons()
+			d.layout()
+			d.status()
 			return 0, true
 		}
 		if int(w&0xffff) == driveListID && w>>16 == 2 {
-			d.click(driveOpenID)
+			if !d.drives.plain {
+				d.click(driveUseID)
+			} else if r := d.selectedDrive(); r != nil && r.Blank {
+				d.click(actionID)
+			} else {
+				d.click(driveOpenID)
+			}
 			return 0, true
 		}
 		if int(w&0xffff) == resultsID && w>>16 == 2 {
@@ -788,7 +813,7 @@ func (d *dashWindow) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		if id == alertID {
 			color = rgb(146, 50, 24)
 		}
-		if id == driveTotalsID || id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel || id == connectHelpID {
+		if id == driveUseHintID || id == driveProtectHintID || id == driveTotalsID || id == toggleID || id == folderLabel || id == peerLabel || id == extraLabel || id == connectHelpID {
 			bg = rgb(255, 255, 255)
 			brush = stockWhite()
 		}

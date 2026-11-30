@@ -14,52 +14,24 @@ function Test-DataDrives {
     $initial=Recovery @{action='drive-list'}
     $original=Recovery @{} -Arguments @('library','get')
     $evidence=[ordered]@{round=$n;standalone=$false;dataPreserved=$false;idempotent=$false;letterReuseSafe=$false;realSMB=$false;rawDelta=0;guards=0;guiHotplug=$false;guiWizard=$false;largeDisks=0;largeRawBytes=0;poolLayout=''}
-    if($n -eq 1){
-        $null=Start-Process -FilePath $app -ArgumentList dashboard -PassThru
-        $board=Await-State {$h=[CzWindow]::FindWindow('ChaZeumNAS64DashboardServer','차즘 NAS 6.4 · 서버용');if([CzWindow]::IsWindowVisible($h)){return $h}} 'disks dashboard'
-        $null=Await-State {[CzWindow]::Read($board,4) -eq '연결된 디스크' -and [CzWindow]::Read($board,35).Contains('데이터 디스크')} 'initial read-only capacity on installed dashboard' 45
-    }
+    $board=Get-DriveBoard
     $fixtures=@(New-RecoveryDiskImages -Count 2)
     $one=$fixtures[0];$two=$fixtures[1];$id=$one.Physical.UniqueId;$other=$two.Physical.UniqueId
     $seen=Await-State {$v=Recovery @{action='drive-list'};if((Find-DriveRow $v disk $id).blank -and (Find-DriveRow $v disk $other).blank){return $v}} 'both directly attached independent RAW disks'
     $evidence.rawDelta=[uint64]$seen.raw-[uint64]$initial.raw
     if($evidence.rawDelta -ne 12GB){throw "Attached 6GiB + 6GiB; raw space changed by $($evidence.rawDelta)"}
     if((Recovery @{} -Arguments @('library','get')).revision -ne $original.revision){throw 'Read-only hotplug changed saved settings'}
-    if($n -eq 1){
-        $null=Await-State {([CzWindow]::ListRows($board,32) -like ("디스크 "+$one.Number+" * · 빈 디스크")).Count -eq 1} 'automatic disk arrival without a refresh click' 45
-        if([CzWindow]::Send([CzWindow]::Item($board,32),0x188,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -ne -1 -or [CzWindow]::IsWindowEnabled([CzWindow]::Item($board,34))){throw 'A disk was auto-selected for sharing'}
-        [CzWindow]::Click($board,18)
-        $wizard=Await-State {$h=[CzRecoveryUI]::ByTitle('차즘 NAS · 빈 디스크 준비');if([CzWindow]::IsWindowVisible($h)){return $h}} 'new GUI through server dashboard' 35
-        $null=Await-State {@([CzRecoveryUI]::Controls($wizard,'EDIT')|ForEach-Object {[CzRecoveryUI]::Text($_)}|Where-Object {$_ -eq '준비할 디스크를 선택하세요.'}).Count -eq 1} 'wizard loaded candidate devices' 50
-        [CzRecoveryUI]::Button($wizard,'선택한 디스크 준비')
-        $null=Await-State {@([CzRecoveryUI]::Controls($wizard,'EDIT')|ForEach-Object {[CzRecoveryUI]::Text($_)}|Where-Object {$_ -like '구성 방식에 맞는*'}).Count -eq 1} 'wizard refuses an empty selection' 15
-        $raw=@($seen.rows|Where-Object {$_.type -eq 'disk' -and $_.blank -and $_.present -and -not $_.system}|Sort-Object number)
-        $index=[array]::IndexOf([object[]]$raw.id,$id)
-        $boxes=@([CzRecoveryUI]::Controls($wizard,'LISTBOX'))
-        if($index -lt 0 -or $boxes.Count -ne 1){throw 'Cannot find exact blank test disk in native control'}
-        [CzRecoveryUI]::CheckDisk($boxes[0],$index)
-        foreach($answer in 7,6){
-            [CzRecoveryUI]::Button($wizard,'선택한 디스크 준비')
-            $confirm=Await-State {$h=[CzWindow]::FindWindow('#32770','선택한 빈 디스크 확인');if([CzWindow]::IsWindowVisible($h)){return $h}} 'explicit standalone disk confirmation' 20
-            $word=[CzRecoveryUI]::DialogDetails($confirm)
-            if(-not $word.Contains($id) -or $word.Contains($other) -or -not $word.Contains('단독 디스크')){throw 'Confirmation does not identify precisely the selected fixture disk'}
-            [CzWindow]::Click($confirm,$answer)
-            if($answer -eq 7){
-                $null=Await-State {[CzWindow]::IsWindowEnabled($wizard)} 'declined drive confirmation' 15
-                if((Get-DiskImage -ImagePath $one.Path|Get-Disk).PartitionStyle -ne 'RAW'){throw 'Declining initialized the disk'}
-                Save-Window $wizard 'drive-setup'
-            }
-        }
-        $null=Await-State {@([CzRecoveryUI]::Controls($wizard,'EDIT')|ForEach-Object {[CzRecoveryUI]::Text($_)}|Where-Object {$_ -like '준비 완료*'}).Count -eq 1} 'standalone disk prepared from actual confirmed form' 80
-        [CzRecoveryUI]::Close($wizard)
-        $evidence.guiWizard=$true
-    }
+    $null=Await-State {([CzWindow]::ListRows($board,32) -like ("디스크 "+$one.Number+" * · 빈 디스크")).Count -eq 1} 'automatic disk arrival without a refresh click' 45
+    if([CzWindow]::Send([CzWindow]::Item($board,32),0x188,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -ne -1){throw 'A disk was auto-selected'}
+    $wrongSize=@{action='drive-prepare';layout='Standalone';disks=@($id);expectedSizes=@(1);gib=0;requestId=[guid]::NewGuid().ToString('N')}
+    Recovery $wrongSize -ExpectFailure
+    if((Get-DiskImage -ImagePath $one.Path|Get-Disk).PartitionStyle -ne 'RAW'){throw 'Capacity drift initialized a drive'}
+    Test-PlainSetup $board $one $id $other
+    $evidence.guiWizard=$true
     $choose=@{action='drive-prepare';layout='Standalone';disks=@($id);gib=0;requestId=[guid]::NewGuid().ToString('N')}
-    if($n -eq 1){
-        $journals=@(Get-ChildItem -LiteralPath (Join-Path (Split-Path $app) 'vault') -Filter 'rebuild-*.json'|ForEach-Object {Get-Content -Raw -LiteralPath $_.FullName|ConvertFrom-Json}|Where-Object {$_.state -eq 'Ready' -and $_.layout -eq 'Standalone' -and $_.disks.Count -eq 1 -and $_.disks[0] -eq $id})
-        if($journals.Count -ne 1 -or $journals[0].pool -notmatch '^drive-setup-([a-f0-9]{32})$'){throw 'Missing persisted GUI request'}
-        $choose.requestId=$matches[1]
-    }
+    $journals=@(Get-ChildItem -LiteralPath (Join-Path (Split-Path $app) 'vault') -Filter 'rebuild-*.json'|ForEach-Object {Get-Content -Raw -LiteralPath $_.FullName|ConvertFrom-Json}|Where-Object {$_.state -eq 'Ready' -and $_.layout -eq 'Standalone' -and $_.disks.Count -eq 1 -and $_.disks[0] -eq $id})
+    if($journals.Count -ne 1 -or $journals[0].pool -notmatch '^drive-setup-([a-f0-9]{32})$'){throw 'Missing persisted GUI request'}
+    $choose.requestId=$matches[1]
     $bad=$choose.Clone();$bad.disks=@($id,$id);Recovery $bad -ExpectFailure
     $bad=$choose.Clone();$bad.layout='Mirror';Recovery $bad -ExpectFailure
     $bad=$choose.Clone();$bad.disks=@((Get-Disk|Where-Object IsBoot|Select-Object -First 1).UniqueId);Recovery $bad -ExpectFailure
@@ -77,8 +49,7 @@ function Test-DataDrives {
     $bad.layout='Mirror';$bad.disks=@($id,$other);Recovery $bad -ExpectFailure
     $wrong=@{enabled=$true;folder=$dir;account=[Security.Principal.WindowsIdentity]::GetCurrent().Name;boundVolume='different'}
     Recovery @{revision=$original.revision;feature=$wrong} -Arguments @('library','set','files') -ExpectFailure
-    $wrong.boundVolume=$v.volume
-    $null=Recovery @{revision=$original.revision;feature=$wrong} -Arguments @('library','set','files')
+    Test-ChooseExistingFolder $board $row.root $dir $original $wrong.account
     $bound=(Get-SmbShare -Name 'CZ-Files').Path
     if($bound -eq $dir -or (Get-FileHash -LiteralPath (Join-Path $bound '원본.txt')).Hash -ne $digest){throw 'Shared folder was not mounted by volume identity'}
     $remote='\\localhost\CZ-Files\원본.txt'
@@ -88,16 +59,12 @@ function Test-DataDrives {
     $otherVol=Recovery $otherReq
     $otherFolder=Join-Path ($otherVol.drive+'\') '내 자료';$null=[IO.Directory]::CreateDirectory($otherFolder)
     [IO.File]::WriteAllText((Join-Path $otherFolder '원본.txt'),'different disk')
-    if($n -eq 1){
-        $null=Await-State {([CzWindow]::ListRows($board,32) -like ('*'+$v.drive+'\*NTFS*')).Count -eq 1} 'mounted volume appears in the live list' 45
-        Save-Window $board 'drives'
-    }
+    $null=Await-State {([CzWindow]::ListRows($board,32) -like ('*'+$v.drive+'\*')).Count -eq 1} 'mounted volume appears in the live list' 45
+    if($n -eq 1){Save-Window $board 'drives'}
     $null=Dismount-DiskImage -ImagePath $one.Path
     $null=Await-State {-not (Find-DriveRow (Recovery @{action='drive-list'}) volume $v.volume)} 'removed volume disappears'
-    if($n -eq 1){
-        $null=Await-State {([CzWindow]::ListRows($board,32) -like ('*'+$v.drive+'\*NTFS*')).Count -eq 0} 'dashboard detects removal without manual refresh' 50
-        $evidence.guiHotplug=$true;[CzRecoveryUI]::Close($board)
-    }
+    $null=Await-State {([CzWindow]::ListRows($board,32) -like ('*'+$v.drive+'\*')).Count -eq 0} 'dashboard detects removal without manual refresh' 50
+    $evidence.guiHotplug=$true;[CzRecoveryUI]::Close($board)
     Select-FixtureDrive $two.Path $firstLetter
     if([IO.File]::ReadAllText((Join-Path ($v.drive+'\내 자료') '원본.txt')) -ne 'different disk'){throw 'Fixture did not reuse the old letter'}
     if([IO.File]::Exists($remote)){throw 'A replacement disk was incorrectly shared'}
@@ -111,7 +78,7 @@ function Test-DataDrives {
     $new=Await-State {$r=Find-DriveRow (Recovery @{action='drive-list'}) volume $v.volume;if($r -and $r.root -and $r.root -ne ($v.drive+'\')){return $r}} 'original volume reconnects at another local letter' 60
     $null=Await-State {try{(Get-FileHash -LiteralPath $remote -ErrorAction Stop).Hash -eq $digest}catch{$false}} 'SMB serves the original volume after it reconnects'
     if((Get-FileHash -LiteralPath (Join-Path $new.root '내 자료\원본.txt')).Hash -ne $digest){throw 'Reconnecting modified existing data'}
-    $evidence.dataPreserved=$true;$evidence.letterReuseSafe=$true;$evidence.guards=6
+    $evidence.dataPreserved=$true;$evidence.letterReuseSafe=$true;$evidence.guards=7
     $cfg=Recovery @{} -Arguments @('library','get')
     $null=Recovery @{revision=$cfg.revision;feature=$original.features.files} -Arguments @('library','set','files')
     foreach($f in $fixtures){$null=Dismount-DiskImage -ImagePath $f.Path}

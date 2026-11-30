@@ -81,9 +81,15 @@ function NewDataDrive {
         throw ("이전 준비 단계 · "+$plan.state+". 디스크 목록과 Windows 디스크 관리에서 기존 작업 결과를 확인하세요. 같은 디스크를 다시 포맷하지 않습니다.")
     }
     $selected=@(foreach($id in $ids){BlankDisk $id})
-    if([uint64]$r.gib -gt 8388608){throw 'NTFS 단일 볼륨의 지원 범위를 초과했습니다.'}
-    $bytes=[uint64]$r.gib*1GB
-    if($bytes -and $bytes -lt 1GB){throw '볼륨 크기는 1GiB 이상이어야 합니다.'}
+    if($null -ne $r.expectedSizes){
+        if($r.expectedSizes.Count -ne $selected.Count){throw '확인한 디스크 개수가 달라졌습니다. 다시 선택하세요.'}
+        for($i=0;$i -lt $selected.Count;$i++){
+            if([uint64]$r.expectedSizes[$i] -ne [uint64]$selected[$i].Size){throw '확인한 디스크 용량이 달라졌습니다. 다시 선택하세요.'}
+        }
+    }
+    $space=Get-DrivePlan @($selected|ForEach-Object {$_.Size}) $layout ([uint64]$r.gib)
+    if($space.Problem){throw $space.Problem}
+    $bytes=[uint64]$space.RequestedBytes
     $physical=@()
     if($layout -ne 'Standalone'){
         $ss=Subsystem
@@ -94,13 +100,8 @@ function NewDataDrive {
             $pd
         })
     }
-    if($bytes){
-        [decimal]$sum=0;foreach($d in $selected){$sum+=[uint64]$d.Size}
-        if($layout -eq 'Mirror'){$sum/=2}elseif($layout -eq 'Parity'){$sum=$sum*2/3}
-        if($bytes -ge $sum){throw '선택한 디스크 용량보다 작은 크기를 입력하세요. 전체 공간을 쓰려면 최대를 선택하세요.'}
-    }
     $name='ChaZeum-'+$layout+'-'+([string]$r.requestId).Substring(0,10)
-    $plan=[pscustomobject]@{pool=$key;name=$name;layout=$layout;disks=$ids;gib=[uint64]$r.gib;state='Selected';volume='';drive=''}
+    $plan=[pscustomobject]@{pool=$key;name=$name;layout=$layout;disks=$ids;gib=[uint64]$r.gib;state='Selected';volume='';drive='';usableBytes=[uint64]0}
     SavePlan $plan
     try {
         if($layout -ne 'Standalone'){
@@ -125,7 +126,7 @@ function NewDataDrive {
         $unit=4096
         while(([decimal]$part.Size / $unit) -ge 4294967295 -and $unit -lt 2097152){$unit*=2}
         $vol=$part|Format-Volume -FileSystem NTFS -AllocationUnitSize $unit -NewFileSystemLabel 'ChaZeum' -Confirm:$false -ErrorAction Stop
-        $plan.volume=VolumeKey $vol;$plan.drive=[string]$part.DriveLetter+':';$plan.state='Ready'
+        $plan.usableBytes=[uint64]$vol.Size;$plan.volume=VolumeKey $vol;$plan.drive=[string]$part.DriveLetter+':';$plan.state='Ready'
         SavePlan $plan
         return $plan
     }catch{throw ("디스크 준비 단계 "+$plan.state+" · "+$_.Exception.Message)}

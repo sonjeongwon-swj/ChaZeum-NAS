@@ -65,6 +65,12 @@ public static class CzWindow {
    }
    return rows.ToArray();
  }
+ public static bool SelectListRow(IntPtr w,int id,string fragment) {
+   var rows=ListRows(w,id);var index=Array.FindIndex(rows,s=>s.Contains(fragment));
+   if(index<0 || Array.FindLastIndex(rows,s=>s.Contains(fragment))!=index)return false;
+   var box=Item(w,id);if((int)Send(box,0x186,(IntPtr)index,IntPtr.Zero)!=index)return false;
+   Send(w,0x111,(IntPtr)((1<<16)|id),box);return true;
+ }
  public static string Read(IntPtr w,int id){var b=new StringBuilder(16000);ReadText(Item(w,id),13,(IntPtr)b.Capacity,b);return b.ToString();}
  public static void Index(IntPtr w,int id,int i){if(Send(Item(w,id),0x14e,(IntPtr)i,IntPtr.Zero).ToInt64()!=i)throw new Exception("Option missing");}
 }
