@@ -723,7 +723,7 @@ func (d *dashWindow) click(id int) {
 	case id == helpID:
 		d.notifyError(openPath(filepath.Join(d.root, "사용 안내.txt")))
 	case id == supporterID:
-		d.notifyError(openRole(d.root, "supporter"))
+		d.notifyError(showSupporter(d.h))
 	case id == legacyID:
 		d.notifyError(openRole(d.root, "legacy"))
 	case id == registerDeviceID:

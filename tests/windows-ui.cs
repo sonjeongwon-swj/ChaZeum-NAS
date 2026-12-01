@@ -53,6 +53,7 @@ public static class CzWindow {
  public static IntPtr FindOwned(int pid,string cls){var h=FindWindow(cls,null);uint actual;GetWindowThreadProcessId(h,out actual);return actual==pid?h:IntPtr.Zero;}
  public static IntPtr Item(IntPtr w,int id){var b=GetDlgItem(w,id);if(b==IntPtr.Zero)throw new Exception("Missing control "+id);return b;}
  public static void Click(IntPtr w,int id){if(!Post(Item(w,id),0xf5,IntPtr.Zero,IntPtr.Zero))throw new Exception("Click failed "+id);}
+ public static bool RequestClose(IntPtr w){return Post(w,0x10,IntPtr.Zero,IntPtr.Zero);}
  public static void Set(IntPtr w,int id,string input){if(PutText(Item(w,id),12,IntPtr.Zero,input)==IntPtr.Zero)throw new Exception("Input failed "+id);}
  public static string[] ListRows(IntPtr w,int id){
    var box=Item(w,id);int n=(int)Send(box,0x18b,IntPtr.Zero,IntPtr.Zero);

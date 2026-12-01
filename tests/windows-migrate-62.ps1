@@ -25,7 +25,7 @@ function InstallVersion($installer,$minor){
     $until=[datetime]::UtcNow.AddSeconds(35)
     do {
         $h=[CzWindow]::FindWindow(("ChaZeumNAS6"+$minor+"DashboardServer"),("차즘 NAS 6."+$minor+" · 서버용"))
-        if($h -ne [IntPtr]::Zero -and (Get-Service 'ChaZeumNAS6Server').Status -eq 'Running'){return $h}
+        if([CzWindow]::IsWindowVisible($h) -and (Get-Service 'ChaZeumNAS6Server').Status -eq 'Running'){return $h}
         Start-Sleep -Milliseconds 200
     }while([datetime]::UtcNow -lt $until)
     throw 'Missing server window or service'
@@ -50,7 +50,13 @@ if(([version]$Previous).Minor -ge 2){
 }
 $before=Library @('get');$keyHash=(Get-FileHash -LiteralPath $vault).Hash
 [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($window,[ref]$owner);$ui=Get-Process -Id $owner
-if(-not $ui.CloseMainWindow() -or -not $ui.WaitForExit(10000)){throw 'Old dashboard did not close'}
+$closeBy=[datetime]::UtcNow.AddSeconds(25)
+do {
+    if ($ui.HasExited) {break}
+    [void][CzWindow]::RequestClose($window)
+    if ($ui.WaitForExit(1000)) {break}
+} while ([datetime]::UtcNow -lt $closeBy)
+if(!$ui.HasExited){throw 'Old dashboard did not finish closing'}
 $newWindow=InstallVersion $new 4
 $after=Library @('get')
 if($after.revision -ne $before.revision -or (Get-FileHash -LiteralPath $vault).Hash -ne $keyHash){throw 'Existing identity or configuration revision changed'}

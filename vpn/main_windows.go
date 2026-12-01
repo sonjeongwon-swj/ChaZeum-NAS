@@ -251,7 +251,7 @@ func run() error {
 	case "settings":
 		return launchSettings(root, self)
 	case "supporter":
-		return supporterCommand(self, args[1:])
+		return supporterCommand(args[1:])
 	case "check":
 		if len(args) != 3 || server() {
 			return errNoRoute
