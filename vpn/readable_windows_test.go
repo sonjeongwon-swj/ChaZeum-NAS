@@ -109,7 +109,7 @@ func TestDashboardScale(t *testing.T) {
 								t.Fatalf("Missing control font %d", id)
 							}
 							box := bounds
-							if id >= 100 || id == helpID || id == legacyID {
+							if id >= 100 || id == helpID || id == legacyID || id == supporterID {
 								box.Right -= int32(d.px(18) + d.px(4))
 							}
 							fitWidth := 0

@@ -90,6 +90,7 @@ const (
 	supporterID
 )
 const doneMessage = 0x8000 + 21
+const supporterAction = "이용 상태 · 후원 등록"
 
 type workDone struct {
 	message                   string
@@ -196,7 +197,7 @@ func (d *dashWindow) setup() error {
 		}
 	}
 	for _, w := range []widget{
-		{supporterID, "BUTTON", "이용 상태 · 후원 등록", 0x1000b, 0, 3},
+		{supporterID, "BUTTON", supporterAction, 0x1000b, 0, 3},
 		{healthPathsID, "EDIT", "", 0x311044, 0x200, 0},
 		{queryID, "EDIT", "", 0x10080, 0x200, 0},
 		{resultsID, "LISTBOX", "", 0x310101, 0x200, 0},
@@ -255,7 +256,7 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	d.place(brandID, 58, 21, 145, 38)
 	d.place(roleID, 22, 65, 182, 24)
-	step := max(27, min(43, (height-194)/len(d.pages)))
+	step := max(27, min(43, (height-232)/len(d.pages)))
 	driveIndex := slices.IndexFunc(d.pages, func(p featurePage) bool { return p.ID == "drives" })
 	for i := range d.pages {
 		position := i
@@ -268,13 +269,11 @@ func (d *dashWindow) layoutContent(width, height int) {
 		}
 		d.place(100+i, 12, 106+position*step, side-24, step-3)
 	}
+	d.place(supporterID, 12, height-122, side-24, 32)
 	d.place(legacyID, 12, height-84, side-24, 32)
 	d.place(helpID, 12, height-46, side-24, 32)
 
 	d.place(refreshID, x+w-94, 27, 94, 33)
-	supportWidth := d.fittedButton(supporterID, 148)
-	d.place(supporterID, x+w-102-supportWidth, 27, supportWidth, 33)
-	titleWidth := w - 114 - supportWidth
 	title, summary := p.Name, p.Summary
 	if p.ID == "drives" && d.drives.plain {
 		title = "디스크 그대로 쓰기"
@@ -282,8 +281,8 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	setChanged(d.controls[pageID], title)
 	setChanged(d.controls[descriptionID], summary)
-	headerH := d.captionHeight(pageID, titleWidth, 44)
-	d.place(pageID, x, 25, titleWidth, headerH)
+	headerH := d.captionHeight(pageID, w-108, 44)
+	d.place(pageID, x, 25, w-108, headerH)
 	descY := max(73, 25+headerH+4)
 	descriptionHeight := d.captionHeight(descriptionID, w, 42)
 	d.place(descriptionID, x, descY, w, descriptionHeight)

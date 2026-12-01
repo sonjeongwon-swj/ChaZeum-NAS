@@ -84,7 +84,7 @@ func (d *dashWindow) drawButton(param uintptr) bool {
 	id := int(item.ID)
 	box := item.Bounds
 	isNav := id >= 100 && id < 100+len(d.pages)
-	sidebar := isNav || id == helpID || id == legacyID
+	sidebar := isNav || id == helpID || id == legacyID || id == supporterID
 	bg, border, fg := white, rgb(192, 205, 218), ink
 	align := uintptr(1)
 	if sidebar {
