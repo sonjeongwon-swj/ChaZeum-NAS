@@ -1,0 +1,29 @@
+name: Check operator console on Windows
+on:
+  push:
+    branches:
+      - qa/6.4.0.4-publisher
+permissions:
+  contents: read
+jobs:
+  publisher:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the operator window, manual approval, copy and delivery ledger
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cryptography
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/windows-publisher.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ChaZeum-NAS-6.4.0.4-operator-window
+          path: |
+            screenshots/operator.png
+            publisher-result.txt
+          if-no-files-found: error
+          retention-days: 30
