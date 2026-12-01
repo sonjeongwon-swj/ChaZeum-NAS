@@ -54,7 +54,28 @@ try {
   $null=Add-Control Label '2. 관리자가 발급한 이 기기 전용 승인 코드를 붙여넣으세요.' 18 179 599 35
   $reply=Add-Control TextBox '' 18 223 598 32
   $accept=Add-Control Button '이 서버 등록' 18 270 190 42
-  $accept.Add_Click({try {$null=Run-Vpn @('register',$reply.Text.Trim());$status.Text='등록했습니다. 이 창을 닫고 드라이브를 연결하세요.'}catch{$status.Text=$_.Exception.Message}})
+  $null=Add-Control Label '공유기 변경 시 NAS의 새 IPv4 주소 또는 도메인' 18 321 390 24
+  $null=Add-Control Label '서버 UDP 포트' 426 321 160 24
+  $newAddress=Add-Control TextBox '' 18 348 392 30
+  $newPort=Add-Control TextBox '' 426 348 100 30
+  $applyRoute=Add-Control Button '등록한 NAS의 접속 주소 변경' 18 389 292 38
+  function Show-RegisteredRoute($info) {
+   $registered=$info.Count -ge 4 -and $info[3] -eq 'registered'
+   $newAddress.Enabled=$registered
+   $newPort.Enabled=$registered
+   $applyRoute.Enabled=$registered
+   if($registered){$newAddress.Text=[string]$info[1];$newPort.Text=[string]$info[2]}
+  }
+  Show-RegisteredRoute $data
+  $accept.Add_Click({try {
+   $null=Run-Vpn @('register',$reply.Text.Trim())
+   Show-RegisteredRoute @(Run-Vpn @('info'))
+   $status.Text='등록했습니다. 이 창을 닫고 드라이브를 연결하세요.'
+  }catch{$status.Text=$_.Exception.Message}})
+  $applyRoute.Add_Click({try {
+   $null=Run-Vpn @('update-endpoint',$newAddress.Text.Trim(),$newPort.Text.Trim())
+   $status.Text='새 접속 주소를 저장했습니다. 같은 NAS인지 확인한 뒤 연결합니다.'
+  }catch{$status.Text=$_.Exception.Message}})
  }
  $status=Add-Control Label '' 18 453 602 44
  [void]$form.ShowDialog()

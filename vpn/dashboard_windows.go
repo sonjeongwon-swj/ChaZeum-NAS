@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,6 +87,7 @@ const (
 	versionListID
 	versionFindID
 	versionRestoreID
+	supporterID
 )
 const doneMessage = 0x8000 + 21
 
@@ -197,6 +196,7 @@ func (d *dashWindow) setup() error {
 		}
 	}
 	for _, w := range []widget{
+		{supporterID, "BUTTON", "이용 상태 · 후원 등록", 0x1000b, 0, 3},
 		{healthPathsID, "EDIT", "", 0x311044, 0x200, 0},
 		{queryID, "EDIT", "", 0x10080, 0x200, 0},
 		{resultsID, "LISTBOX", "", 0x310101, 0x200, 0},
@@ -233,13 +233,9 @@ func (d *dashWindow) setup() error {
 	}
 	setText(d.controls[roleID], which+"  /  6.4")
 	setText(d.controls[legacyID], legacy)
-	addresses, _ := net.InterfaceAddrs()
-	for _, a := range addresses {
-		p, e := netip.ParsePrefix(a.String())
-		if e == nil && p.Addr().Is4() && p.Addr().IsPrivate() {
-			winSend.Call(d.controls[addressID], 0x143, 0, uintptr(unsafe.Pointer(wide(p.Addr().String()))))
-		}
-	}
+	// The first dashboard visit starts the trial. NAS features work even when
+	// the optional per-user acknowledgement store is unavailable.
+	_, _ = supporterStatus()
 	d.ready = true
 	return d.reload()
 }
@@ -276,6 +272,9 @@ func (d *dashWindow) layoutContent(width, height int) {
 	d.place(helpID, 12, height-46, side-24, 32)
 
 	d.place(refreshID, x+w-94, 27, 94, 33)
+	supportWidth := d.fittedButton(supporterID, 148)
+	d.place(supporterID, x+w-102-supportWidth, 27, supportWidth, 33)
+	titleWidth := w - 114 - supportWidth
 	title, summary := p.Name, p.Summary
 	if p.ID == "drives" && d.drives.plain {
 		title = "디스크 그대로 쓰기"
@@ -283,8 +282,8 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	setChanged(d.controls[pageID], title)
 	setChanged(d.controls[descriptionID], summary)
-	headerH := d.captionHeight(pageID, w-108, 44)
-	d.place(pageID, x, 25, w-108, headerH)
+	headerH := d.captionHeight(pageID, titleWidth, 44)
+	d.place(pageID, x, 25, titleWidth, headerH)
 	descY := max(73, 25+headerH+4)
 	descriptionHeight := d.captionHeight(descriptionID, w, 42)
 	d.place(descriptionID, x, descY, w, descriptionHeight)
@@ -495,10 +494,20 @@ func (d *dashWindow) reload() error {
 	}
 	if p.ID == "media" {
 		setText(d.controls[extraLabel], "TV·오디오와 연결된 서버의 LAN 주소")
-		winSend.Call(d.controls[addressID], 0x14e, ^uintptr(0), 0)
-		if f.Address != "" {
-			winSend.Call(d.controls[addressID], 0x14d, ^uintptr(0), uintptr(unsafe.Pointer(wide(f.Address))))
+		addresses, _ := lanCandidates()
+		box := d.controls[addressID]
+		winSend.Call(box, 0x14b, 0, 0) // CB_RESETCONTENT
+		for _, addr := range addresses {
+			winSend.Call(box, 0x143, 0, uintptr(unsafe.Pointer(wide(addr))))
 		}
+		selected := slices.Index(addresses, f.Address)
+		if selected < 0 && len(addresses) == 1 {
+			selected = 0 // Suggested in the form; only Save changes the service.
+		}
+		if f.Address != "" && !slices.Contains(addresses, f.Address) {
+			setText(d.controls[extraLabel], "주소가 바뀌었습니다. TV가 연결된 새 LAN 주소를 확인하고 저장하세요.")
+		}
+		winSend.Call(box, 0x14e, uintptr(selected), 0)
 	}
 	action := "NAS에 연결"
 	if p.ID == "vpn" {
@@ -713,6 +722,8 @@ func (d *dashWindow) click(id int) {
 		d.notifyError(d.reload())
 	case id == helpID:
 		d.notifyError(openPath(filepath.Join(d.root, "사용 안내.txt")))
+	case id == supporterID:
+		d.notifyError(openRole(d.root, "supporter"))
 	case id == legacyID:
 		d.notifyError(openRole(d.root, "legacy"))
 	case id == registerDeviceID:

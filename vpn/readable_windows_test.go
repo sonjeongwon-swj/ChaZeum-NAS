@@ -88,7 +88,7 @@ func TestDashboardScale(t *testing.T) {
 							setText(d.controls[100+j], page.Name+"  ·  켜짐")
 						}
 						d.layout()
-						ids := []int{pageID, descriptionID, folderLabel, peerLabel, extraLabel, connectHelpID, driveTotalsID, driveUseHintID, driveProtectHintID, folderBrowse, peerBrowse, applyID, runID, actionID, restoreID, helpID, legacyID, refreshID, openResultID, registerDeviceID, driveOpenID, driveFolderID, driveUseID, driveDetailsID, systemReportID, analyzeID, versionFindID, versionRestoreID}
+						ids := []int{pageID, descriptionID, folderLabel, peerLabel, extraLabel, connectHelpID, driveTotalsID, driveUseHintID, driveProtectHintID, folderBrowse, peerBrowse, applyID, runID, actionID, restoreID, helpID, legacyID, refreshID, supporterID, openResultID, registerDeviceID, driveOpenID, driveFolderID, driveUseID, driveDetailsID, systemReportID, analyzeID, versionFindID, versionRestoreID}
 						for j := range d.pages {
 							ids = append(ids, 100+j)
 						}

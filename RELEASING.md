@@ -1,4 +1,4 @@
-# 차즘 NAS 6.4.0.3 배포
+# 차즘 NAS 6.4.0.4 배포
 
 1. 동일 커밋을 독립된 두 경로에서 빌드해 GUI, 역할별 설치 파일, 통합본 바이트를 대조한다. Linux 기능 시험과 Windows 서버용 설치·설정 보존 시험 결과를 확인한다. 미서명 검수본 해시는 CI 아티팩트의 SHA256SUMS-unsigned.txt에 기록한다.
 2. 개인 명의로 발급받은 공개 신뢰 코드서명 인증서 또는 재단이 승인한 인증서로 두 GUI부터 서명한다. 본인 확인을 마친 발급처에서 게시자 이름과 인증서 지문을 대조한 다음 SHA-256 서명과 신뢰된 시각 인증을 적용한다. 단계마다 승인된 인증서의 SHA-256 지문과 Windows SDK로 검증한다. 각 단계마다 `release/verify-release.ps1 -Stage desktop|roles|setup -Unsigned 독립빌드 -Signed 서명결과 -ExpectedCertSha256 인증서지문`에서 해당 단계 하나를 지정한다. 따로 보관한 Microsoft SDK 도구는 선택 인자 `-SignToolPath`로 지정할 수 있다. 각 파일의 인증서 체인, 타임스탬프, 인증서 지문 및 서명 전후 프로그램 본문이 일치해야 한다.

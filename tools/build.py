@@ -17,12 +17,12 @@ def block(k,v=b'',ty=1,ch=()):
  for child in ch:b=pad(b)+child
  return struct.pack('<HHH',len(b),len(v)//(2 if ty else 1),ty)+b[6:]
 def version(role,exe):
- fixed=struct.pack('<13I',0xfeef04bd,0x10000,(6<<16)|4,3,(6<<16)|4,3,0x3f,0,0x40004,1,0,0,0)
- table=block('041204b0',ch=[block(a,u(b)) for a,b in {'CompanyName':'ChaZeum NAS','FileDescription':exe[:-4]+' · '+role,'FileVersion':'6.4.0.3','OriginalFilename':exe,'ProductName':'차즘 NAS','ProductVersion':'6.4.0.3'}.items()])
+ fixed=struct.pack('<13I',0xfeef04bd,0x10000,(6<<16)|4,4,(6<<16)|4,4,0x3f,0,0x40004,1,0,0,0)
+ table=block('041204b0',ch=[block(a,u(b)) for a,b in {'CompanyName':'ChaZeum NAS','FileDescription':exe[:-4]+' · '+role,'FileVersion':'6.4.0.4','OriginalFilename':exe,'ProductName':'차즘 NAS','ProductVersion':'6.4.0.4'}.items()])
  return block('VS_VERSION_INFO',fixed,0,[block('StringFileInfo',ch=[table]),block('VarFileInfo',ch=[block('Translation',struct.pack('<HH',0x412,1200),0)])])
 def resource(d,server):
  name='Server' if server else 'Client';(d/'ver').write_bytes(version('서버용' if server else '유저용','Chazeum-NAS_'+('SERVER' if server else 'USER')+'.exe'))
- level="requireAdministrator" if server else "asInvoker";(d/'manifest').write_text(f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><assemblyIdentity type="win32" name="ChaZeum.NAS.{name}" version="6.4.0.3" processorArchitecture="amd64"/><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="{level}" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>""")
+ level="requireAdministrator" if server else "asInvoker";(d/'manifest').write_text(f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><assemblyIdentity type="win32" name="ChaZeum.NAS.{name}" version="6.4.0.4" processorArchitecture="amd64"/><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="{level}" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>""")
  def directory(rows):return '.long 0,0\n.short 0,0,0,'+str(len(rows))+'\n'+'\n'.join('.long '+str(k)+','+('0x80000000+' if branch else '')+label+'-root' for k,label,branch in rows)+'\n'
  ico=(R/'brand'/('SERVER.ico' if server else 'USER.ico')).read_bytes();reserved,kind,n=struct.unpack_from('<HHH',ico)
  assert (reserved,kind)==(0,1) and 1<=n<=24

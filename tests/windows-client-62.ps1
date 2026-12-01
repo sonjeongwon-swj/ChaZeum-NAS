@@ -11,12 +11,12 @@ function Wait-UI([scriptblock]$condition){
     [ChaZeumTestDialogs]::VisibleText() | ForEach-Object {Write-Host $_}
     throw 'Client UI condition timed out'
 }
-$setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.4.0.3.exe').Path
+$setup=(Resolve-Path 'candidate/Chazeum-NAS_Setup_6.4.0.4.exe').Path
 $expected=Get-Content -LiteralPath 'candidate/SHA256SUMS-unsigned.txt' | Where-Object {$_.EndsWith([IO.Path]::GetFileName($setup))}
 if(($expected -split '\s+')[0] -ne (Get-FileHash -LiteralPath $setup).Hash){throw 'Candidate digest mismatch'}
 $process=Start-Process -FilePath $setup -PassThru
 $w=Wait-UI {
-    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.4.0.3 통합 설치')
+    $h=[CzWindow]::FindWindow('#32770','차즘 NAS 6.4.0.4 통합 설치')
     if([CzWindow]::IsWindowVisible($h)){
         [uint32]$owner=0;$null=[CzWindow]::GetWindowThreadProcessId($h,[ref]$owner)
         if($owner -eq $process.Id){$h}
@@ -36,6 +36,8 @@ $app=Join-Path $env:ProgramFiles 'ChaZeumNAS6-Preview/Client/ChaZeumVPN.exe'
 $ui=[CzWindow]::FindWindow('ChaZeumNAS64DashboardClient','차즘 NAS 6.4 · 사용자용')
 if($ui -eq [IntPtr]::Zero){$null=Start-Process -FilePath $app -ArgumentList dashboard -PassThru}
 $ui=Wait-UI {$h=[CzWindow]::FindWindow('ChaZeumNAS64DashboardClient','차즘 NAS 6.4 · 사용자용');if([CzWindow]::IsWindowVisible($h) -and [CzWindow]::GetDlgItem($h,104) -ne [IntPtr]::Zero){$h}}
+. "$PSScriptRoot/windows-supporter.ps1"
+Test-SupporterForm $ui $app $false
 if([CzWindow]::GetDlgItem($ui,109) -ne [IntPtr]::Zero -or [CzWindow]::GetDlgItem($ui,111) -ne [IntPtr]::Zero){throw 'The client exposed a server storage control'}
 [CzWindow]::Click($ui,104)
 $null=Wait-UI {[CzWindow]::Read($ui,4) -eq '문서 검색'}

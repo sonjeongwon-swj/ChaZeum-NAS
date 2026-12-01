@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/tun/tuntest"
+	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +162,42 @@ func TestLiveEncryptedUDP(t *testing.T) {
 			t.Fatal("missing handshake")
 		}
 	})
+	t.Run("same registered peer reconnects after router port changes", func(t *testing.T) {
+		// Move the real UDP listener while retaining both WireGuard identities.
+		spare, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		newPort := spare.LocalAddr().(*net.UDPAddr).Port
+		spare.Close()
+		oldPort, err := strconv.Atoi(portForTest(t, sd))
+		if err != nil || oldPort == newPort {
+			t.Fatal("listener did not move", err)
+		}
+		g, err := approve(&Config{Secret: s, PC: "NASBOX"}, "CZ6R."+kc, []string{"192.168.1.40"}, "old.example.test", oldPort)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := Config{Secret: c, Registration: &g}
+		if err := updateEndpoint(&cfg, "new.example.test", newPort); err != nil {
+			t.Fatal(err)
+		}
+		next := cfg.Registration
+		if err := sd.IpcSet("listen_port=" + strconv.Itoa(newPort) + "\n"); err != nil {
+			t.Fatal(err)
+		}
+		endpoint := net.JoinHostPort("127.0.0.1", strconv.Itoa(next.Port))
+		if err := cd.IpcSet(peerEntry(next.Server, serverIP.String(), endpoint, false)); err != nil {
+			t.Fatal(err)
+		}
+		inject(t, ct.Outbound, req)
+		expect(t, st.Inbound, req, 5*time.Second, true)
+		inject(t, st.Outbound, reply)
+		expect(t, ct.Inbound, reply, 5*time.Second, true)
+		if !boundPeer(cd, ks, endpoint) {
+			t.Fatal("new address was not authenticated as the registered NAS")
+		}
+	})
 	t.Run("revocation immediately stops delivery", func(t *testing.T) {
 		if e := sd.IpcSet("public_key=" + kc + "\nremove=true\n"); e != nil {
 			t.Fatal(e)
@@ -166,4 +205,52 @@ func TestLiveEncryptedUDP(t *testing.T) {
 		inject(t, ct.Outbound, req)
 		expect(t, st.Inbound, req, 250*time.Millisecond, false)
 	})
+}
+
+func TestRouterReplacement(t *testing.T) {
+	server, client := keyForTest(t), keyForTest(t)
+	g, err := approve(&Config{Secret: server, PC: "NASBOX"}, "CZ6R."+pub(client), []string{"192.168.1.40"}, "nas.example.test", defaultPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := parseGrant(grantCode(g), pub(client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subnet := netip.MustParsePrefix("192.168.50.10/24")
+	other := netip.MustParsePrefix("192.168.50.15/24")
+	lookedUp := []string{}
+	lookup := func(_ context.Context, network, name string) ([]netip.Addr, error) {
+		lookedUp = append(lookedUp, name)
+		if network != "ip4" {
+			t.Fatal(network)
+		}
+		if name == "NASBOX" {
+			return []netip.Addr{netip.MustParseAddr("203.0.113.5")}, nil
+		}
+		if name != "NASBOX.local." {
+			t.Fatal(name)
+		}
+		return []netip.Addr{subnet.Addr(), netip.MustParseAddr("192.168.50.71"), other.Addr(), netip.MustParseAddr("192.168.50.71"), netip.MustParseAddr("10.1.2.3")}, nil
+	}
+	choices := connectionChoices(context.Background(), legacy, []netip.Prefix{subnet, other}, lookup)
+	if len(lookedUp) != 2 || len(choices) != 2 || choices[0] != (Candidate{"192.168.50.71:51820", true}) || choices[1] != (Candidate{"nas.example.test:51820", false}) {
+		t.Fatalf("router replacement: lookups %v, routes %v", lookedUp, choices)
+	}
+	cfg := Config{Secret: client, Registration: &legacy}
+	if err := updateEndpoint(&cfg, "192.168.50.81", 51821); err != nil {
+		t.Fatal(err)
+	}
+	updated := cfg.Registration
+	if updated.LAN[0] != "192.168.50.81" || updated.WAN != g.WAN || updated.Port != 51821 || updated.Server != g.Server || updated.ID != g.ID || updated.Client != g.Client {
+		t.Fatal("editing the LAN route lost the approved identity or WAN fallback")
+	}
+	for _, bad := range []string{"", "127.0.0.1", "http://invalid.example", "224.0.0.10"} {
+		if updateEndpoint(&cfg, bad, defaultPort) == nil || cfg.Registration != updated {
+			t.Fatalf("accepted %q or changed registration", bad)
+		}
+	}
+	if updateEndpoint(&cfg, "nas.example.test", 65536) == nil || updateEndpoint(&Config{}, "nas.example.test", defaultPort) == nil {
+		t.Fatal("accepted invalid change")
+	}
 }

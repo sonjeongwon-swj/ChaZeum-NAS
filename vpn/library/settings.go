@@ -20,21 +20,24 @@ import (
 var Kinds = []string{"files", "media", "photos", "backup", "sync", "vpn", "health", "verify", "search"}
 
 type Feature struct {
-	Enabled     bool     `json:"enabled"`
-	Configured  bool     `json:"configured,omitempty"`
-	Folder      string   `json:"folder"`
-	Peer        string   `json:"peer,omitempty"`
-	Account     string   `json:"account,omitempty"`
-	Address     string   `json:"address,omitempty"`
-	MoreFolders []string `json:"moreFolders,omitempty"`
-	AlertURL    string   `json:"alertURL,omitempty"`
-	BoundVolume string   `json:"boundVolume,omitempty"`
-	BoundShare  string   `json:"boundShare,omitempty"`
+	Enabled        bool     `json:"enabled"`
+	Configured     bool     `json:"configured,omitempty"`
+	Folder         string   `json:"folder"`
+	Peer           string   `json:"peer,omitempty"`
+	Account        string   `json:"account,omitempty"`
+	Address        string   `json:"address,omitempty"`
+	MediaInterface string   `json:"mediaInterface,omitempty"`
+	MediaPrefix    string   `json:"mediaPrefix,omitempty"`
+	MoreFolders    []string `json:"moreFolders,omitempty"`
+	AlertURL       string   `json:"alertURL,omitempty"`
+	BoundVolume    string   `json:"boundVolume,omitempty"`
+	BoundShare     string   `json:"boundShare,omitempty"`
 }
 
 func (f Feature) Equal(g Feature) bool {
 	return f.Enabled == g.Enabled && f.Configured == g.Configured && f.Folder == g.Folder &&
-		f.BoundVolume == g.BoundVolume && f.BoundShare == g.BoundShare && f.AlertURL == g.AlertURL && f.Peer == g.Peer && f.Address == g.Address && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
+		f.BoundVolume == g.BoundVolume && f.BoundShare == g.BoundShare && f.AlertURL == g.AlertURL && f.Peer == g.Peer && f.Address == g.Address &&
+		f.MediaInterface == g.MediaInterface && f.MediaPrefix == g.MediaPrefix && f.Account == g.Account && slices.Equal(f.MoreFolders, g.MoreFolders)
 }
 
 func (f Feature) Locations() []string {
@@ -131,6 +134,10 @@ func ValidateFeature(name string, f Feature, cfg Configuration, vault string) (F
 	}
 	if name != "health" {
 		f.AlertURL = ""
+	}
+	if name != "media" {
+		f.MediaInterface = ""
+		f.MediaPrefix = ""
 	}
 	if !ValidAlertURL(f.AlertURL) {
 		return f, errors.New("원격 알림을 받을 HTTPS 주소를 입력하세요.")
