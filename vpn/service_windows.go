@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -298,10 +297,9 @@ func transport(ctx context.Context, c Config) error {
 		return e
 	}
 	g := *c.Registration
-retry:
 	for ctx.Err() == nil {
 		_, nets := lanCandidates()
-		choices := connectionChoices(ctx, g, nets, net.DefaultResolver.LookupNetIP)
+		choices := candidates(g, nets)
 		for _, p := range choices {
 			if ctx.Err() != nil {
 				break
@@ -338,18 +336,15 @@ retry:
 					}
 					// Re-evaluate on movement, including returning from WAN to the registered LAN.
 					_, now := lanCandidates()
-					if !slices.Equal(now, nets) {
-						_ = regSet("Ready", "")
-						continue retry
+					current := candidates(g, now)
+					if len(current) != len(choices) || p.Local && len(current) > 0 && current[0].Address != choices[0].Address {
+						break
 					}
 				}
 				_ = regSet("Ready", "")
 			}
 		}
-		if ctx.Err() == nil {
-			_ = regSet("Detail", "등록된 NAS에 연결할 수 없습니다. 공유기를 바꿨다면 서버 주소와 VPN 포트 전달을 확인하세요.")
-			pause(ctx, 3*time.Second)
-		}
+		pause(ctx, 400*time.Millisecond)
 	}
 	return nil
 }

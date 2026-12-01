@@ -40,8 +40,7 @@ func (d *dashWindow) updateFonts() {
 	for id, h := range d.controls {
 		winSend.Call(h, 0x30, d.fonts[d.faces[id]], 1)
 	}
-	buttonWidth, _ := d.textSize(supporterAction, d.fonts[3], 0)
-	d.side = max(212, buttonWidth+24+18+12)
+	d.side = 212
 	for _, p := range d.pages {
 		w, _ := d.textSize(p.Name+"  ·  켜짐", d.fonts[3], 0)
 		d.side = max(d.side, w+24+18+12)
@@ -94,7 +93,7 @@ func (d *dashWindow) layout() {
 		}
 		// Narrow displays can pan the full form. A short display can scroll past every menu and field.
 		d.canvasW = max(viewW, d.side+36+460+32)
-		d.canvasH = max(viewH, max(644, 232+31*len(d.pages)))
+		d.canvasH = max(viewH, max(644, 194+31*len(d.pages)))
 		x, y := d.scrollX, d.scrollY
 		d.scrollX = min(x, max(0, d.canvasW-viewW))
 		d.scrollY = min(y, max(0, d.canvasH-viewH))

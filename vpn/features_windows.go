@@ -123,12 +123,9 @@ func saveFeature(root, kind string, f library.Feature, revision uint64) error {
 			}
 		}
 		if kind == "media" {
-			iface, network, err := library.InterfaceFor(f.Address)
-			if err != nil {
-				return err
+			if _, _, e = library.InterfaceFor(f.Address); e != nil {
+				return e
 			}
-			f.MediaInterface = iface.Name
-			f.MediaPrefix = network.String()
 		}
 	}
 	if !server() && kind == "search" {

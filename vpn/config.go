@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -236,80 +234,19 @@ type Candidate struct {
 	Local   bool
 }
 
-func candidates(g Grant, subnets []netip.Prefix, resolved ...netip.Addr) []Candidate {
+func candidates(g Grant, subnets []netip.Prefix) []Candidate {
 	var out []Candidate
 	port := strconv.Itoa(g.Port)
-	addLAN := func(ip netip.Addr) {
-		ip = ip.Unmap()
-		if !ip.Is4() || !ip.IsPrivate() || slices.ContainsFunc(subnets, func(p netip.Prefix) bool { return p.Addr() == ip }) {
-			return
-		}
-		next := Candidate{net.JoinHostPort(ip.String(), port), true}
-		if !slices.Contains(out, next) && slices.ContainsFunc(subnets, func(p netip.Prefix) bool { return p.Contains(ip) }) {
-			out = append(out, next)
-		}
-	}
-	for _, ip := range resolved {
-		addLAN(ip)
-	}
 	for _, s := range g.LAN {
 		ip, _ := netip.ParseAddr(s)
-		addLAN(ip)
+		if slices.ContainsFunc(subnets, func(p netip.Prefix) bool { return p.Contains(ip) && p.Addr() != ip }) {
+			out = append(out, Candidate{net.JoinHostPort(s, port), true})
+		}
 	}
 	if g.WAN != "" {
 		out = append(out, Candidate{net.JoinHostPort(g.WAN, port), false})
 	}
 	return out
-}
-
-// Older approval codes already contain the NAS computer name and its public key.
-// A name supplies a route hint only. The transport still authenticates that key.
-func connectionChoices(ctx context.Context, g Grant, subnets []netip.Prefix, lookup func(context.Context, string, string) ([]netip.Addr, error)) []Candidate {
-	var resolved []netip.Addr
-	if len(subnets) != 0 && validPC(g.PC) {
-		for _, name := range []string{g.PC, g.PC + ".local."} {
-			query, cancel := context.WithTimeout(ctx, time.Second)
-			ips, err := lookup(query, "ip4", name)
-			cancel()
-			if err == nil {
-				resolved = append(resolved, ips[:min(12, len(ips))]...)
-			}
-			if ctx.Err() != nil {
-				break
-			}
-		}
-	}
-	return candidates(g, subnets, resolved...)
-}
-
-// Edit the route for the existing peer. The device keys and its virtual NAS address
-// are independent of the router and never come from the new endpoint.
-func updateEndpoint(c *Config, host string, port int) error {
-	if c.Registration == nil {
-		return errors.New("먼저 서버가 발급한 승인 코드로 이 기기를 등록하세요.")
-	}
-	host = strings.TrimSpace(host)
-	if host == "" || !hostValid(host) || port < 1 || port > 65535 {
-		return errors.New("NAS의 IPv4 주소 또는 도메인과 UDP 포트(1~65535)를 확인하세요.")
-	}
-	g := *c.Registration
-	if ip, err := netip.ParseAddr(host); err == nil && ip.IsPrivate() {
-		lan := []string{ip.String()}
-		for _, old := range g.LAN {
-			if old != host && len(lan) < 12 {
-				lan = append(lan, old)
-			}
-		}
-		g.LAN = lan
-	} else {
-		g.WAN = host
-	}
-	g.Port = port
-	if err := g.validate(pub(c.Secret)); err != nil {
-		return err
-	}
-	c.Registration = &g
-	return nil
 }
 func binding(key string, local bool, pc string) string {
 	if local {

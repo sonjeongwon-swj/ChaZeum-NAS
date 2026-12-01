@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,10 +89,8 @@ const (
 	versionListID
 	versionFindID
 	versionRestoreID
-	supporterID
 )
 const doneMessage = 0x8000 + 21
-const supporterAction = "이용 상태 · 후원 등록"
 
 type workDone struct {
 	message                   string
@@ -197,7 +197,6 @@ func (d *dashWindow) setup() error {
 		}
 	}
 	for _, w := range []widget{
-		{supporterID, "BUTTON", supporterAction, 0x1000b, 0, 3},
 		{healthPathsID, "EDIT", "", 0x311044, 0x200, 0},
 		{queryID, "EDIT", "", 0x10080, 0x200, 0},
 		{resultsID, "LISTBOX", "", 0x310101, 0x200, 0},
@@ -234,9 +233,13 @@ func (d *dashWindow) setup() error {
 	}
 	setText(d.controls[roleID], which+"  /  6.4")
 	setText(d.controls[legacyID], legacy)
-	// The first dashboard visit starts the trial. NAS features work even when
-	// the optional per-user acknowledgement store is unavailable.
-	_, _ = supporterStatus()
+	addresses, _ := net.InterfaceAddrs()
+	for _, a := range addresses {
+		p, e := netip.ParsePrefix(a.String())
+		if e == nil && p.Addr().Is4() && p.Addr().IsPrivate() {
+			winSend.Call(d.controls[addressID], 0x143, 0, uintptr(unsafe.Pointer(wide(p.Addr().String()))))
+		}
+	}
 	d.ready = true
 	return d.reload()
 }
@@ -256,7 +259,7 @@ func (d *dashWindow) layoutContent(width, height int) {
 	}
 	d.place(brandID, 58, 21, 145, 38)
 	d.place(roleID, 22, 65, 182, 24)
-	step := max(27, min(43, (height-232)/len(d.pages)))
+	step := max(27, min(43, (height-194)/len(d.pages)))
 	driveIndex := slices.IndexFunc(d.pages, func(p featurePage) bool { return p.ID == "drives" })
 	for i := range d.pages {
 		position := i
@@ -269,7 +272,6 @@ func (d *dashWindow) layoutContent(width, height int) {
 		}
 		d.place(100+i, 12, 106+position*step, side-24, step-3)
 	}
-	d.place(supporterID, 12, height-122, side-24, 32)
 	d.place(legacyID, 12, height-84, side-24, 32)
 	d.place(helpID, 12, height-46, side-24, 32)
 
@@ -493,20 +495,10 @@ func (d *dashWindow) reload() error {
 	}
 	if p.ID == "media" {
 		setText(d.controls[extraLabel], "TV·오디오와 연결된 서버의 LAN 주소")
-		addresses, _ := lanCandidates()
-		box := d.controls[addressID]
-		winSend.Call(box, 0x14b, 0, 0) // CB_RESETCONTENT
-		for _, addr := range addresses {
-			winSend.Call(box, 0x143, 0, uintptr(unsafe.Pointer(wide(addr))))
+		winSend.Call(d.controls[addressID], 0x14e, ^uintptr(0), 0)
+		if f.Address != "" {
+			winSend.Call(d.controls[addressID], 0x14d, ^uintptr(0), uintptr(unsafe.Pointer(wide(f.Address))))
 		}
-		selected := slices.Index(addresses, f.Address)
-		if selected < 0 && len(addresses) == 1 {
-			selected = 0 // Suggested in the form; only Save changes the service.
-		}
-		if f.Address != "" && !slices.Contains(addresses, f.Address) {
-			setText(d.controls[extraLabel], "주소가 바뀌었습니다. TV가 연결된 새 LAN 주소를 확인하고 저장하세요.")
-		}
-		winSend.Call(box, 0x14e, uintptr(selected), 0)
 	}
 	action := "NAS에 연결"
 	if p.ID == "vpn" {
@@ -721,8 +713,6 @@ func (d *dashWindow) click(id int) {
 		d.notifyError(d.reload())
 	case id == helpID:
 		d.notifyError(openPath(filepath.Join(d.root, "사용 안내.txt")))
-	case id == supporterID:
-		d.notifyError(showSupporter(d.h))
 	case id == legacyID:
 		d.notifyError(openRole(d.root, "legacy"))
 	case id == registerDeviceID:

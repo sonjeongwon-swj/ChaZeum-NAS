@@ -16,7 +16,7 @@ function Test-ReadableDashboard($handle,[bool]$server,[int[]]$scales){
                     $deadline=[datetime]::UtcNow.AddSeconds(14)
                     do{if([CzWindow]::Read($handle,4) -eq $pages[$idx]){break};Start-Sleep -Milliseconds 60}while([datetime]::UtcNow -lt $deadline)
                     if([CzWindow]::Read($handle,4) -ne $pages[$idx]){throw "Page did not open: $($pages[$idx])"}
-                    foreach($id in @(4,5,7,9,10,12,13,16,17,18,20,22,23,24,28,30,31,33,34,35,36,37,38,39,40,41,45,46,47)){
+                    foreach($id in @(4,5,7,9,10,12,13,16,17,18,20,22,23,24,28,30,31,33,34,35,36,37,38,39,40,41,45,46)){
                         $measured+=[CzReadable]::Fits($handle,$id,$dpi,$false)
                     }
                     for($navi=0;$navi -lt $pages.Count;$navi++){

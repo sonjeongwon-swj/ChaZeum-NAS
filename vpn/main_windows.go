@@ -250,8 +250,6 @@ func run() error {
 		return uninstall(root, self)
 	case "settings":
 		return launchSettings(root, self)
-	case "supporter":
-		return supporterCommand(args[1:])
 	case "check":
 		if len(args) != 3 || server() {
 			return errNoRoute
@@ -263,32 +261,12 @@ func run() error {
 			return e
 		}
 		fmt.Println("CZ6R." + pub(c.Secret))
-		if !server() && c.Registration != nil {
-			g := c.Registration
-			host := g.WAN
-			if host == "" && len(g.LAN) != 0 {
-				host = g.LAN[0]
-			}
-			fmt.Println(host)
-			fmt.Println(g.Port)
-			fmt.Println("registered")
-			return nil
-		}
 		fmt.Println(c.WAN)
 		fmt.Println(c.Port)
 		for _, p := range c.Peers {
 			fmt.Println(p.Key)
 		}
 		return nil
-	case "update-endpoint":
-		if server() || len(args) != 3 {
-			return errors.New("사용자용에서 NAS 주소와 UDP 포트를 입력하세요.")
-		}
-		port, err := strconv.Atoi(args[2])
-		if err != nil {
-			return errors.New("서버 UDP 포트는 1~65535 사이의 숫자입니다.")
-		}
-		return withConfig(root, func(c *Config) error { return updateEndpoint(c, args[1], port) })
 	case "approve":
 		if !server() || len(args) != 4 {
 			return errors.New("승인 정보를 확인하세요.")

@@ -316,9 +316,6 @@ func InterfaceFor(address string) (*net.Interface, netip.Prefix, error) {
 		return nil, netip.Prefix{}, err
 	}
 	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || strings.HasPrefix(strings.ToUpper(iface.Name), "CZNAS6") {
-			continue
-		}
 		list, _ := iface.Addrs()
 		for _, a := range list {
 			p, e := netip.ParsePrefix(a.String())
@@ -327,15 +324,12 @@ func InterfaceFor(address string) (*net.Interface, netip.Prefix, error) {
 			}
 		}
 	}
-	return nil, netip.Prefix{}, fmt.Errorf("기존 미디어 LAN 주소를 찾을 수 없습니다. 미디어 서버에서 새로 고침을 누르고 TV가 연결된 주소를 선택해 저장하세요.")
+	return nil, netip.Prefix{}, fmt.Errorf("선택한 LAN 주소를 찾을 수 없습니다.")
 }
 func RunMedia(ctx context.Context, feature Feature, ready func()) error {
 	iface, prefix, err := InterfaceFor(feature.Address)
 	if err != nil {
 		return err
-	}
-	if feature.MediaInterface != "" && feature.MediaInterface != iface.Name || feature.MediaPrefix != "" && feature.MediaPrefix != prefix.String() {
-		return fmt.Errorf("미디어 주소의 네트워크가 달라졌습니다. TV가 연결된 LAN 주소를 다시 선택해 저장하세요.")
 	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort(feature.Address, "17610"))
 	if err != nil {
@@ -352,26 +346,8 @@ func RunMedia(ctx context.Context, feature Feature, ready func()) error {
 		return err
 	}
 	defer c.Close()
-	derived, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	// A live TCP listener can outlast its interface address, and its HTTP and
-	// SSDP access checks both use the prefix captured when the server started.
-	go func() {
-		ticker := time.NewTicker(3 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-derived.Done():
-				return
-			case <-ticker.C:
-				current, network, err := InterfaceFor(feature.Address)
-				if err != nil || current.Index != iface.Index || current.Name != iface.Name || network != prefix {
-					cancel(fmt.Errorf("미디어 LAN이 바뀌었습니다. 새로 고침을 누르고 TV가 연결된 주소를 확인하세요."))
-					return
-				}
-			}
-		}
-	}()
+	derived, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go m.discovery(derived, c, iface)
 	server := &http.Server{Handler: m, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	halted := context.AfterFunc(derived, func() { server.Close() })
@@ -380,11 +356,8 @@ func RunMedia(ctx context.Context, feature Feature, ready func()) error {
 		ready()
 	}
 	err = server.Serve(listener)
-	if err == http.ErrServerClosed {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return context.Cause(derived)
+	if err == http.ErrServerClosed && ctx.Err() != nil {
+		return nil
 	}
 	return err
 }
