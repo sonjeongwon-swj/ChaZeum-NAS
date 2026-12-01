@@ -1,0 +1,31 @@
+name: Apple TV media playback before signing
+on:
+  push:
+    branches: [qa/6.4.0.3-apple-media-presign]
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm release sources
+        run: git diff --exit-code 710042d97612b31860bdaeca9847c1fbd380f020 HEAD -- vpn installer src release tools
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: vpn/go.mod
+          cache: false
+      - name: Run one tvOS playback test
+        run: python3 tests/apple-media/run.py
+      - name: Save test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: apple-media-result
+          path: test-evidence/*.json
+          if-no-files-found: warn
+          retention-days: 7
